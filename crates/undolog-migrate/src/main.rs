@@ -309,12 +309,13 @@ fn get_all_migrations() -> Vec<(i64, String)> {
     vec![
         (
             1,
-            "Initial schema - orgs, projects, tool registry, effect log, undo stack, approvals"
+            "Initial schema: orgs, projects, tool registry, effect log, undo stack, approvals"
                 .to_string(),
         ),
         (2, "Add retry configuration columns to undolog_undo_stack".to_string()),
         (3, "Seed demo organisation and tool registrations".to_string()),
         (4, "Seed a second demo organisation for multi-tenant demos".to_string()),
+        (5, "Add dead letter queue table for failed compensations".to_string()),
     ]
 }
 
@@ -374,6 +375,9 @@ fn get_up_sql(version: i64) -> Option<String> {
         4 => {
             Some(include_str!("../../../migrations/0004_seed_demo_org_two.sql").trim().to_string())
         }
+        5 => Some(
+            include_str!("../../../migrations/0005_add_dead_letter_table.sql").trim().to_string(),
+        ),
         _ => None,
     }
 }
@@ -463,6 +467,13 @@ DELETE FROM undolog_orgs
   WHERE org_id = '00000000-0000-0000-0000-000000000002';"
                 .to_string(),
         ),
+        5 => Some(
+            "\
+DROP TRIGGER IF EXISTS dead_letter_updated_at_trigger ON undolog_dead_letters;
+DROP FUNCTION IF EXISTS update_dead_letter_updated_at();
+DROP TABLE IF EXISTS undolog_dead_letters CASCADE;"
+                .to_string(),
+        ),
         _ => None,
     }
 }
@@ -516,27 +527,67 @@ mod tests {
     }
 
     #[test]
-    fn get_all_migrations_returns_four() {
+    fn get_all_migrations_returns_five() {
         let migrations = get_all_migrations();
-        assert_eq!(migrations.len(), 4);
+        assert_eq!(migrations.len(), 5);
+        assert_eq!(
+            migrations[4],
+            (5, "Add dead letter queue table for failed compensations".to_string())
+        );
     }
 
     #[test]
     fn get_all_migrations_versions_are_sequential() {
         let migrations = get_all_migrations();
-        for (i, &(version, _)) in migrations.iter().enumerate() {
+        for (i, &(version, ref description)) in migrations.iter().enumerate() {
             assert_eq!(version, (i + 1) as i64);
+            assert!(!description.is_empty());
         }
     }
 
     #[test]
-    fn get_rollback_sql_returns_none_for_unknown() {
-        assert!(get_rollback_sql(999).is_none());
+    fn get_up_sql_for_migration_five() {
+        let sql = get_up_sql(5).expect("migration 5 up SQL must be present");
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS undolog_dead_letters"));
+        assert!(sql.contains("dead_letter_updated_at_trigger"));
+        assert!(sql.contains("idx_dead_letters_org_state"));
+        assert!(sql.contains("idx_dead_letters_session"));
     }
 
     #[test]
-    fn get_up_sql_returns_none_for_unknown() {
-        assert!(get_up_sql(999).is_none());
+    fn get_rollback_sql_for_migration_five() {
+        let sql = get_rollback_sql(5).expect("migration 5 rollback SQL must be present");
+        assert!(sql.contains(
+            "DROP TRIGGER IF EXISTS dead_letter_updated_at_trigger ON undolog_dead_letters;"
+        ));
+        assert!(sql.contains("DROP FUNCTION IF EXISTS update_dead_letter_updated_at();"));
+        assert!(sql.contains("DROP TABLE IF EXISTS undolog_dead_letters CASCADE;"));
+    }
+
+    #[test]
+    fn get_all_migrations_have_valid_up_and_rollback_sql() {
+        let migrations = get_all_migrations();
+        for (version, _) in migrations {
+            let up = get_up_sql(version);
+            assert!(up.is_some(), "version {version} up SQL must exist");
+            let up_content = up.unwrap();
+            assert!(!up_content.is_empty(), "version {version} up SQL must not be empty");
+
+            let checksum = compute_checksum(&up_content);
+            assert_eq!(checksum.len(), 48, "version {version} checksum must be 48 bytes");
+
+            let down = get_rollback_sql(version);
+            assert!(down.is_some(), "version {version} rollback SQL must exist");
+            assert!(!down.unwrap().is_empty(), "version {version} rollback SQL must not be empty");
+        }
+    }
+
+    #[test]
+    fn get_up_and_rollback_sql_return_none_for_out_of_bounds() {
+        for invalid_version in [-10, -1, 0, 6, 7, 999] {
+            assert!(get_up_sql(invalid_version).is_none());
+            assert!(get_rollback_sql(invalid_version).is_none());
+        }
     }
 
     #[test]
