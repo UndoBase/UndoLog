@@ -49,10 +49,23 @@ JSON log output only with no trace export.
 
 ### Proxy
 
-The proxy automatically propagates W3C Trace Context from incoming HTTP
-requests. No additional configuration is needed. The proxy reads the
-`traceparent` header from `POST /mcp/tool_call` requests and injects it
-into gRPC metadata sent to the engine.
+The proxy creates OpenTelemetry server spans for all protected HTTP requests and exports them via OTLP when configured:
+
+```bash
+# Point to your OTLP collector
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+
+# Optional: override service name (default: undolog-proxy)
+OTEL_SERVICE_NAME=undolog-proxy
+
+# Optional: custom headers for collector authentication
+# OTEL_EXPORTER_OTLP_HEADERS=api-key=secret
+
+# Optional: disable TLS for local collector
+# OTEL_EXPORTER_OTLP_INSECURE=true
+```
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the proxy keeps an in-memory tracer without network calls or performance overhead while still extracting and propagating W3C Trace Context to the engine.
 
 ---
 
@@ -133,11 +146,25 @@ UNDOLOG_OTEL_ENDPOINT=http://localhost:4317 cargo run -p undolog-engine
 
 ## Environment variables
 
+### Engine
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNDOLOG_OTEL_ENDPOINT` | (empty) | OTLP collector endpoint (e.g. `http://localhost:4317`) |
 | `UNDOLOG_OTEL_SERVICE_NAME` | `undolog-engine` | Service name in trace resource attributes |
 | `UNDOLOG_OTEL_LOG_LEVEL` | `info` | Log level for the telemetry pipeline |
+
+### Proxy
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | (empty) | Generic OTLP collector target (e.g. `http://localhost:4317`) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | (empty) | Traces-specific target |
+| `OTEL_EXPORTER_OTLP_HEADERS` | (empty) | Comma-separated `key=value` headers for collector auth |
+| `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | (empty) | Traces-specific headers |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | Disable TLS for plaintext collectors |
+| `OTEL_SERVICE_NAME` | `undolog-proxy` | Service name in trace resource attributes |
+| `OTEL_RESOURCE_ATTRIBUTES` | (empty) | Comma-separated `key=value` resource attributes |
 
 ---
 

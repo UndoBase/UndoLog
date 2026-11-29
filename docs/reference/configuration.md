@@ -699,6 +699,22 @@ The Go proxy automatically instruments incoming HTTP requests on protected route
 - **Response trace headers:** Responses include the matching `traceparent` header to allow client-side correlation.
 - **Excluded endpoints:** Unauthenticated health and metrics endpoints (`/health`, `/readyz`, `/metrics`) do not generate server spans.
 
+#### OTLP trace export environment variables
+
+When an OTLP endpoint is configured, the proxy exports spans via OTLP/gRPC using a batch span processor:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | (empty) | Generic OTLP collector target (for example `http://localhost:4317` or `localhost:4317`). Unset disables export. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | (empty) | Traces-specific target. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | (empty) | Comma-separated list of `key=value` pairs passed as gRPC request metadata. |
+| `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | (empty) | Traces-specific headers. Takes precedence over `OTEL_EXPORTER_OTLP_HEADERS`. |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | When `true`, disables TLS. Defaults to `true` if endpoint scheme is `http://`. |
+| `OTEL_SERVICE_NAME` | `undolog-proxy` | Service name attached to resource attributes. |
+| `OTEL_RESOURCE_ATTRIBUTES` | (empty) | Comma-separated list of `key=value` resource attributes merged into trace resources. |
+
+When no endpoint is configured, tracing remains in memory without network calls or performance regression.
+
 ---
 
 ### Custom plugin examples
