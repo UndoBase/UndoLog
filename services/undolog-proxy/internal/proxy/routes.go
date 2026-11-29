@@ -4,6 +4,8 @@ package proxy
 import (
 	"log/slog"
 	"net/http"
+
+	"undolog-proxy/internal/telemetry"
 )
 
 // MountAdminRoutes registers administrative endpoints under /api/v1/admin/
@@ -45,7 +47,7 @@ func MountAdminRoutes(mux *http.ServeMux, mw *MiddlewareStack, admin DeadLetterA
 		adminHandler.SetRateLimit(w, r)
 	})
 
-	protectedAdmin := mw.PanicRecovery(mw.RequestID(mw.StructuredLogging(mw.Auth(mw.AdminOnly(adminMux)))))
+	protectedAdmin := mw.PanicRecovery(mw.RequestID(mw.StructuredLogging(mw.Auth(telemetry.Middleware(mw.AdminOnly(adminMux))))))
 	mux.Handle("/api/v1/admin/dead-letters", protectedAdmin)
 	mux.Handle("/api/v1/admin/dead-letters/", protectedAdmin)
 	mux.Handle("/api/v1/admin/ratelimits", protectedAdmin)

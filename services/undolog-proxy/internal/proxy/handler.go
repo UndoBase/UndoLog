@@ -256,8 +256,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := engine.WithRequestID(r.Context(), requestIDFrom(r.Context()))
 
 	// Extract and propagate W3C trace context for distributed tracing.
-	sc := telemetry.ExtractFromRequest(r)
-	ctx = telemetry.WithSpanContext(ctx, sc)
+	sc, ok := telemetry.SpanContextFrom(r.Context())
+	if !ok {
+		sc = telemetry.ExtractFromRequest(r)
+		ctx = telemetry.WithSpanContext(ctx, sc)
+	}
 
 	if h.requestTimeout > 0 {
 		var cancel context.CancelFunc

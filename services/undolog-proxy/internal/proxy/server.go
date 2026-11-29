@@ -18,6 +18,7 @@ import (
 	"undolog-proxy/internal/plugin"
 	"undolog-proxy/internal/protocol"
 	"undolog-proxy/internal/sse"
+	"undolog-proxy/internal/telemetry"
 )
 
 // Server composes the proxy, approval, and SSE subsystems into one HTTP service.
@@ -149,8 +150,8 @@ func NewServer(cfg Config, engine protocol.EngineClient, tool ToolExecutor, regi
 		}
 	}
 	pluginChain := plugin.NewChain(chainPlugins, logger, pluginRejectionWriter(logger))
-	protectedChain := mw.PanicRecovery(mw.RequestID(mw.StructuredLogging(mw.Auth(
-		pluginChain.Then(protected)))))
+	protectedChain := mw.PanicRecovery(mw.RequestID(mw.StructuredLogging(mw.Auth(telemetry.Middleware(
+		pluginChain.Then(protected))))))
 	mux.Handle("/mcp/tool_call", protectedChain)
 	mux.Handle("/events", protectedChain)
 	mux.Handle("/approvals", protectedChain)
