@@ -8,8 +8,8 @@ import (
 
 // MountAdminRoutes registers administrative endpoints under /api/v1/admin/
 // behind authentication and admin-only role verification.
-func MountAdminRoutes(mux *http.ServeMux, mw *MiddlewareStack, admin DeadLetterAdmin, logger *slog.Logger) {
-	adminHandler := NewAdminHandler(admin, logger)
+func MountAdminRoutes(mux *http.ServeMux, mw *MiddlewareStack, admin DeadLetterAdmin, limiter liveLimiter, logger *slog.Logger) {
+	adminHandler := NewAdminHandler(admin, limiter, logger)
 
 	adminMux := http.NewServeMux()
 	adminMux.HandleFunc("/api/v1/admin/dead-letters", func(w http.ResponseWriter, r *http.Request) {
@@ -36,8 +36,17 @@ func MountAdminRoutes(mux *http.ServeMux, mw *MiddlewareStack, admin DeadLetterA
 		}
 		adminHandler.SkipDeadLetter(w, r)
 	})
+	adminMux.HandleFunc("/api/v1/admin/ratelimits", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			reqID := requestIDFrom(r.Context())
+			writeError(w, logger, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", reqID)
+			return
+		}
+		adminHandler.SetRateLimit(w, r)
+	})
 
 	protectedAdmin := mw.PanicRecovery(mw.RequestID(mw.StructuredLogging(mw.Auth(mw.AdminOnly(adminMux)))))
 	mux.Handle("/api/v1/admin/dead-letters", protectedAdmin)
 	mux.Handle("/api/v1/admin/dead-letters/", protectedAdmin)
+	mux.Handle("/api/v1/admin/ratelimits", protectedAdmin)
 }

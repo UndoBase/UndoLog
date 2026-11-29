@@ -132,6 +132,7 @@ func (m *MiddlewareStack) Auth(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), ctxKeyOrgID, entry.orgID)
 		ctx = context.WithValue(ctx, ctxKeyRole, entry.role)
 		ctx = plugin.WithAPIKeyDigest(ctx, hex.EncodeToString(digest))
+		ctx = plugin.WithOrgID(ctx, entry.orgID)
 		r = r.WithContext(ctx)
 		r.Header.Set("X-Org-Id", entry.orgID)
 		next.ServeHTTP(w, r)

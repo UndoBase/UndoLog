@@ -92,11 +92,12 @@ type fileStamp struct {
 }
 
 // liveLimiter is the live-update surface of the mounted rate limiter, so
-// the server can apply a reloaded limit without importing the plugin
-// package's concrete type. The server's handle is nil when the proxy
-// started without rate limiting.
+// the server can apply a reloaded limit or tenant policy without importing
+// the plugin package's concrete type. The server's handle is nil when the
+// proxy started without rate limiting.
 type liveLimiter interface {
 	SetLimit(rps float64, burst int)
+	SetOrgLimit(orgID string, rps float64, burst int) error
 }
 
 // configWatcher polls one configuration file and applies each new version

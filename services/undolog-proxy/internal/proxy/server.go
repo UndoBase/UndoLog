@@ -156,9 +156,11 @@ func NewServer(cfg Config, engine protocol.EngineClient, tool ToolExecutor, regi
 	mux.Handle("/approvals", protectedChain)
 	mux.Handle("/approvals/", protectedChain)
 
-	if dlqAdmin, ok := engine.(DeadLetterAdmin); ok {
-		MountAdminRoutes(mux, mw, dlqAdmin, logger)
+	var dlqAdmin DeadLetterAdmin
+	if da, ok := engine.(DeadLetterAdmin); ok {
+		dlqAdmin = da
 	}
+	MountAdminRoutes(mux, mw, dlqAdmin, limiter, logger)
 
 	return &Server{
 		cfg:               cfg,
