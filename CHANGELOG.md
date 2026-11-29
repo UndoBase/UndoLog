@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Proxy: added OpenTelemetry OTLP trace export supporting standard OTEL
+  environment variables.
+
 - Proxy: added OpenTelemetry ingress middleware creating server spans and
   propagating W3C trace context.
 

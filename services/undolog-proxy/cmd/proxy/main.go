@@ -17,10 +17,7 @@ import (
 	"undolog-proxy/internal/engine"
 	"undolog-proxy/internal/metrics"
 	"undolog-proxy/internal/proxy"
-
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"undolog-proxy/internal/telemetry"
 )
 
 func main() {
@@ -36,18 +33,17 @@ func run() error {
 		return err
 	}
 
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-	tp := sdktrace.NewTracerProvider()
-	otel.SetTracerProvider(tp)
-	defer func() {
-		_ = tp.Shutdown(context.Background())
-	}()
-
 	// The JSON handler sits at the lowest level so LevelHandler is the only
 	// gate; a configuration reload then changes verbosity in place instead
 	// of rebuilding the logger every component holds.
 	level := proxy.NewLevelHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}), proxy.ParseLevel(cfg.LogLevel))
 	logger := slog.New(level)
+
+	_, shutdown, err := telemetry.InitTracerProvider(context.Background(), logger)
+	if err != nil {
+		return fmt.Errorf("init tracer provider: %w", err)
+	}
+	defer shutdown()
 
 	registry := metrics.NewRegistry()
 
