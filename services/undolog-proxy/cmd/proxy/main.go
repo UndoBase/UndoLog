@@ -17,6 +17,10 @@ import (
 	"undolog-proxy/internal/engine"
 	"undolog-proxy/internal/metrics"
 	"undolog-proxy/internal/proxy"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func main() {
@@ -31,6 +35,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	tp := sdktrace.NewTracerProvider()
+	otel.SetTracerProvider(tp)
+	defer func() {
+		_ = tp.Shutdown(context.Background())
+	}()
 
 	// The JSON handler sits at the lowest level so LevelHandler is the only
 	// gate; a configuration reload then changes verbosity in place instead

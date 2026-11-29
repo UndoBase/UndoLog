@@ -689,6 +689,18 @@ half-open, `2` open) from startup.
 
 ---
 
+### OpenTelemetry distributed tracing
+
+The Go proxy automatically instruments incoming HTTP requests on protected routes with OpenTelemetry server spans and propagates W3C Trace Context:
+
+- **W3C trace context extraction:** Incoming `traceparent` and `tracestate` headers are extracted using the standard W3C propagator. When present, the incoming trace context becomes the parent of the server span; when absent, a new random trace context is generated.
+- **Server spans:** Each authenticated request creates a server span carrying semantic attributes including `http.request.method`, `http.route`, `http.response.status_code`, and `undolog.org_id`. Spans for responses with `5xx` status codes are marked with error status.
+- **gRPC trace propagation:** The proxy forwards the active server span context into outgoing gRPC metadata (`traceparent` and `tracestate`) to the engine, enabling end-to-end trace correlation.
+- **Response trace headers:** Responses include the matching `traceparent` header to allow client-side correlation.
+- **Excluded endpoints:** Unauthenticated health and metrics endpoints (`/health`, `/readyz`, `/metrics`) do not generate server spans.
+
+---
+
 ### Custom plugin examples
 
 Plugins compile into the proxy image: implement the interface in

@@ -28,6 +28,11 @@ import (
 	"undolog-proxy/internal/metrics"
 	"undolog-proxy/internal/protocol"
 	"undolog-proxy/internal/sse"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type mockEngineClient struct {
@@ -965,6 +970,58 @@ func TestHealthEndpointBypassesAuth(t *testing.T) {
 	}
 	if !bytes.Contains(rec.Body.Bytes(), []byte(`"status":"ok"`)) {
 		t.Fatalf("unexpected body: %s", rec.Body.String())
+	}
+}
+
+func TestHealthAndMetricsDoNotGenerateSpans(t *testing.T) {
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	defer func() { _ = tp.Shutdown(context.Background()) }()
+
+	cfg := Config{
+		ListenAddr:      ":0",
+		ReadTimeout:     time.Second,
+		WriteTimeout:    time.Second,
+		ShutdownTimeout: time.Second,
+		RequestTimeout:  time.Second,
+		EngineGRPCAddr:  "engine:50051",
+		UpstreamToolURL: "http://upstream",
+		TrustedAPIKeys:  map[string]string{"valid-key": "org-1"},
+	}
+
+	server, err := NewServer(cfg, &mockEngineClient{}, ToolExecutorFunc(func(ctx context.Context, call protocol.ToolCall) (protocol.ToolResult, error) {
+		return protocol.ToolResult{}, nil
+	}), metrics.NewRegistry(), nil)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	for _, path := range []string{"/health", "/readyz", "/metrics"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		server.httpSrv.Handler.ServeHTTP(rec, req)
+		if path == "/readyz" {
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("%s status = %d, want 503", path, rec.Code)
+			}
+		} else if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", path, rec.Code)
+		}
+	}
+
+	if len(sr.Ended()) != 0 {
+		t.Fatalf("expected 0 spans for health and metrics, got %d", len(sr.Ended()))
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/approvals", nil)
+	req.Header.Set("X-Api-Key", "valid-key")
+	rec := httptest.NewRecorder()
+	server.httpSrv.Handler.ServeHTTP(rec, req)
+
+	if len(sr.Ended()) != 1 {
+		t.Fatalf("expected 1 span for protected request, got %d", len(sr.Ended()))
 	}
 }
 

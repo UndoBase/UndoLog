@@ -1,11 +1,9 @@
 // Package telemetry provides distributed tracing support for the UndoLog proxy.
 //
-// It extracts W3C Trace Context headers from incoming HTTP requests and
-// propagates them into outgoing gRPC metadata to the engine, enabling
-// end-to-end trace correlation across the proxy and engine services.
-//
-// The proxy does not export traces directly. Trace export is handled by
-// the Rust engine via OTLP when UNDOLOG_OTEL_ENDPOINT is configured.
+// It instruments incoming HTTP requests with OpenTelemetry server spans,
+// extracts and propagates W3C Trace Context headers, and forwards trace
+// context into outgoing gRPC metadata to the engine, enabling end-to-end
+// trace correlation across the proxy and engine services.
 package telemetry
 
 import (
