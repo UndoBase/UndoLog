@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -435,24 +436,30 @@ type DeadLetterAdmin interface {
 
 // AdminHandler serves administrative HTTP routes.
 type AdminHandler struct {
-	admin  DeadLetterAdmin
-	logger *slog.Logger
+	admin       DeadLetterAdmin
+	rateLimiter liveLimiter
+	logger      *slog.Logger
 }
 
 // NewAdminHandler constructs an administrative handler.
-func NewAdminHandler(admin DeadLetterAdmin, logger *slog.Logger) *AdminHandler {
+func NewAdminHandler(admin DeadLetterAdmin, limiter liveLimiter, logger *slog.Logger) *AdminHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &AdminHandler{
-		admin:  admin,
-		logger: logger,
+		admin:       admin,
+		rateLimiter: limiter,
+		logger:      logger,
 	}
 }
 
 // ListDeadLetters handles GET /api/v1/admin/dead-letters?state=failed.
 func (h *AdminHandler) ListDeadLetters(w http.ResponseWriter, r *http.Request) {
 	reqID := requestIDFrom(r.Context())
+	if h.admin == nil {
+		writeError(w, h.logger, http.StatusNotImplemented, "dead_letter_unavailable", "dead-letter queue is not supported on this engine backend", reqID)
+		return
+	}
 	orgID := orgIDFrom(r.Context())
 	if orgID == "" {
 		writeError(w, h.logger, http.StatusUnauthorized, "auth_failed", "unauthenticated", reqID)
@@ -496,6 +503,10 @@ func (h *AdminHandler) RetryDeadLetter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, h.logger, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", reqID)
 		return
 	}
+	if h.admin == nil {
+		writeError(w, h.logger, http.StatusNotImplemented, "dead_letter_unavailable", "dead-letter queue is not supported on this engine backend", reqID)
+		return
+	}
 	orgID := orgIDFrom(r.Context())
 	if orgID == "" {
 		writeError(w, h.logger, http.StatusUnauthorized, "auth_failed", "unauthenticated", reqID)
@@ -533,6 +544,10 @@ func (h *AdminHandler) SkipDeadLetter(w http.ResponseWriter, r *http.Request) {
 	reqID := requestIDFrom(r.Context())
 	if r.Method != http.MethodPost {
 		writeError(w, h.logger, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", reqID)
+		return
+	}
+	if h.admin == nil {
+		writeError(w, h.logger, http.StatusNotImplemented, "dead_letter_unavailable", "dead-letter queue is not supported on this engine backend", reqID)
 		return
 	}
 	orgID := orgIDFrom(r.Context())
@@ -582,4 +597,83 @@ func (h *AdminHandler) writeEngineError(w http.ResponseWriter, err error, reqID 
 		return
 	}
 	writeError(w, h.logger, http.StatusBadGateway, "engine_error", "engine RPC failed: "+err.Error(), reqID)
+}
+
+type setRateLimitRequest struct {
+	OrgID string   `json:"org_id"`
+	RPS   *float64 `json:"rps"`
+	Burst *int     `json:"burst"`
+}
+
+type setRateLimitResponse struct {
+	OrgID    string  `json:"org_id"`
+	RPS      float64 `json:"rps"`
+	Burst    int     `json:"burst"`
+	Override bool    `json:"override"`
+}
+
+// SetRateLimit handles POST /api/v1/admin/ratelimits.
+func (h *AdminHandler) SetRateLimit(w http.ResponseWriter, r *http.Request) {
+	reqID := requestIDFrom(r.Context())
+	if r.Method != http.MethodPost {
+		writeError(w, h.logger, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", reqID)
+		return
+	}
+	callerOrg := orgIDFrom(r.Context())
+	if callerOrg == "" {
+		writeError(w, h.logger, http.StatusUnauthorized, "auth_failed", "unauthenticated", reqID)
+		return
+	}
+	if h.rateLimiter == nil {
+		writeError(w, h.logger, http.StatusServiceUnavailable, "service_unavailable", "rate limiter is not enabled", reqID)
+		return
+	}
+
+	var req setRateLimitRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, h.logger, http.StatusBadRequest, "invalid_argument", "malformed request body", reqID)
+		return
+	}
+	if req.OrgID == "" || req.RPS == nil || req.Burst == nil {
+		writeError(w, h.logger, http.StatusBadRequest, "invalid_argument", "org_id, rps, and burst are required", reqID)
+		return
+	}
+
+	if req.OrgID != callerOrg {
+		writeError(w, h.logger, http.StatusForbidden, "auth_failed", "admin key cannot modify rate limits for another organization", reqID)
+		return
+	}
+
+	rps := *req.RPS
+	burst := *req.Burst
+	if math.IsNaN(rps) || math.IsInf(rps, 0) || rps < 0 || burst < 0 {
+		writeError(w, h.logger, http.StatusBadRequest, "invalid_argument", "rps and burst must not be negative, NaN, or infinite", reqID)
+		return
+	}
+	if (rps == 0 && burst > 0) || (rps > 0 && burst == 0) {
+		writeError(w, h.logger, http.StatusBadRequest, "invalid_argument", "rps and burst must both be positive or both zero", reqID)
+		return
+	}
+
+	if err := h.rateLimiter.SetOrgLimit(req.OrgID, rps, burst); err != nil {
+		writeError(w, h.logger, http.StatusBadRequest, "invalid_argument", err.Error(), reqID)
+		return
+	}
+
+	role := string(RoleFrom(r.Context()))
+	h.logger.Info("admin rate limit modified",
+		"org_id", req.OrgID,
+		"rps", rps,
+		"burst", burst,
+		"request_id", reqID,
+		"role", role,
+	)
+
+	resp := setRateLimitResponse{
+		OrgID:    req.OrgID,
+		RPS:      rps,
+		Burst:    burst,
+		Override: rps > 0 && burst > 0,
+	}
+	writeJSON(w, h.logger, http.StatusOK, resp)
 }

@@ -697,3 +697,65 @@ The organization is derived strictly from the authenticated API key. The target 
 | `501 Not Implemented` | `dead_letter_unavailable` | The backing engine does not support dead-letter queues (such as SQLite). |
 | `502 Bad Gateway` | `engine_error` | The engine returned an internal database or communication error. |
 | `503 Service Unavailable` | `engine_unavailable` | Engine is unavailable or overloaded. Includes `Retry-After: 1` header. |
+
+---
+
+## `POST /api/v1/admin/ratelimits`
+
+Configure an organization-scoped rate limit policy override.
+
+### Request
+
+**Headers**
+
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-Api-Key` | Yes | Administrative API key. Must carry the `admin` role. |
+
+**Body**
+
+```json
+{
+  "org_id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+  "rps": 25.0,
+  "burst": 50
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `org_id` | `string` | Yes | Target organization identifier. Must match the caller's organization. |
+| `rps` | `number` | Yes | Sustained refill rate in requests per second. Must be positive, or zero to remove override. |
+| `burst` | `integer` | Yes | Token bucket capacity. Must be positive, or zero to remove override. |
+
+Setting `rps: 0` and `burst: 0` removes any existing organization override and restores the tenant to the global per-key rate limit. Policy overrides are held in memory and reset on proxy restart.
+
+### Responses
+
+#### `200 OK`
+
+```json
+{
+  "org_id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+  "rps": 25.0,
+  "burst": 50,
+  "override": true
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org_id` | `string` | Target organization identifier. |
+| `rps` | `number` | Active sustained rate for the organization. |
+| `burst` | `integer` | Active burst capacity for the organization. |
+| `override` | `boolean` | `true` when an organization policy override is active; `false` when removed. |
+
+### Error Responses
+
+| Status | Code | Description |
+|--------|------|-------------|
+| `400 Bad Request` | `invalid_argument` | Missing required fields, negative values, NaN or infinite values, or mismatched zero and positive values. |
+| `401 Unauthorized` | `auth_failed` | Missing `X-Api-Key` header. |
+| `403 Forbidden` | `auth_failed` | API key belongs to a member role instead of an admin role, or attempts to modify another organization. |
+| `405 Method Not Allowed` | `method_not_allowed` | HTTP method is not `POST`. |
+| `503 Service Unavailable` | `service_unavailable` | Rate limiting is not enabled on the proxy server. |

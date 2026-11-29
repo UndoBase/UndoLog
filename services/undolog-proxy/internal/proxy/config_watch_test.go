@@ -562,6 +562,11 @@ func (f *fakeLiveLimiter) SetLimit(rps float64, burst int) {
 	f.rps, f.burst, f.calls = rps, burst, f.calls+1
 }
 
+// SetOrgLimit records one applied organization update.
+func (f *fakeLiveLimiter) SetOrgLimit(orgID string, rps float64, burst int) error {
+	return nil
+}
+
 // snapshot returns the last applied limits and how often they were applied.
 func (f *fakeLiveLimiter) snapshot() (float64, int, int) {
 	f.mu.Lock()

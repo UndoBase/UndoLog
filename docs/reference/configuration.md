@@ -563,6 +563,14 @@ Token bucket size per API key: how many requests one key may send at once
 after an idle period, for example `100`. Must be set together with
 `UNDOLOG_PROXY_RATE_LIMIT_RPS`; `0` disables the limiter.
 
+#### Tenant Rate Limit Policy Overrides
+
+When rate limiting is mounted, administrative callers holding the `admin` role can dynamically override rate limits for a specific tenant via `POST /api/v1/admin/ratelimits`. When an organization policy is defined:
+
+- The tenant is metered against a shared organization-level token bucket using the configured `rps` and `burst`, overriding the global per-key limit.
+- Setting `rps` and `burst` to `0` removes the organization override, restoring the tenant to the global per-key limit.
+- Policy overrides are held in memory and reset to global defaults on proxy restart.
+
 ---
 
 ### `UNDOLOG_PROXY_MAX_ENGINE_RPCS`
