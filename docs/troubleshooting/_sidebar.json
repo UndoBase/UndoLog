@@ -1,0 +1,9 @@
+{
+  "label": "Troubleshooting",
+  "order": 2,
+  "pages": [
+    { "slug": "index", "title": "Overview" },
+    { "slug": "error-codes", "title": "TypeScript SDK Errors" },
+    { "slug": "python-error-codes", "title": "Python SDK Errors" }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "label": "ADRs",
-  "order": 4,
+  "order": 7,
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "0001-rust-for-effect-engine", "title": "0001: Rust for Engine" },

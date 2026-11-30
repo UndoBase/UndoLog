@@ -10,9 +10,13 @@
     { "slug": "integrating-crewai", "title": "Integrating with CrewAI" },
     { "slug": "integrating-semantic-kernel", "title": "Integrating with Semantic Kernel" },
     { "slug": "integrating-llamaindex", "title": "Integrating with LlamaIndex" },
+    { "slug": "integrating-typescript-frameworks", "title": "Integrating TypeScript Frameworks" },
     { "slug": "migrating-session-injection", "title": "Migrating Session Injection" },
     { "slug": "writing-proxy-plugins", "title": "Writing Proxy Plugins" },
     { "slug": "deploying-with-docker", "title": "Deploying with Docker" },
+    { "slug": "helm-installation", "title": "Helm Installation" },
+    { "slug": "postgresql-ha", "title": "PostgreSQL High Availability" },
+    { "slug": "opentelemetry-setup", "title": "OpenTelemetry Setup" },
     { "slug": "running-in-production", "title": "Running in Production" },
     { "slug": "capacity-planning", "title": "Capacity Planning" }
   ]

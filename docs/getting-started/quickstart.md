@@ -28,8 +28,8 @@ A single-file agent with three tool tiers:
 | `create_user` | COMPENSABLE | Logged: a `delete_user` compensation is registered before execution |
 | `process_payout` | IRREVERSIBLE | Logged: requires human approval before execution |
 
-For TypeScript and JavaScript agents, install `@undolog/sdk` (see the
-[TypeScript SDK README](../../sdks/undolog-ts/README.md)).
+Building in TypeScript or JavaScript? Follow the
+[TypeScript quickstart](quickstart-typescript.md) instead.
 
 ---
 

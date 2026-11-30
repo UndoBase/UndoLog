@@ -90,6 +90,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - SDK: added ``docsUrl`` property to ``UndoLogError`` classes linking
   each error code directly to its documentation troubleshooting runbook.
 
+- Documentation: added a TypeScript quickstart, a guide to integrating the
+  Vercel AI SDK, LangChain.js, Mastra, and OpenAI function calling, and a
+  TypeScript SDK API reference.
+
+- Documentation: added Troubleshooting, Runbooks, and Design sections to
+  the site navigation, and listed six guides and reference pages that had
+  no sidebar entry.
+
 ### Changed
 
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.1.
@@ -97,6 +105,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.2.
 
 - SDK: bumped Python SDK (``undolog-sdk``) to 0.1.1.
+
+- Documentation: rewrote the root README around the tier model, with a
+  framework support table and quickstarts for Python and TypeScript.
 
 ### Fixed
 
@@ -118,6 +129,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - SDK: fixed the troubleshooting link on every SDK error, which pointed
   at a domain that does not resolve. ``docsUrl`` and ``runbook_url`` now
   open the error code page of each SDK at the heading for the code.
+
+- Documentation: fixed a contributing guide link to a renamed heading.
+
+- Documentation: removed an unreachable contact address from the code of
+  conduct.
+
+- Documentation: fixed the SDK error code pages linking to anchors that
+  did not exist, and updated the runbook URL printed for each error.
 
 ### Security
 

@@ -19,24 +19,24 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 
 | Error Code | Error Class | Retryable | Runbook Anchor |
 |------------|-------------|-----------|----------------|
-| `AUTHENTICATION_FAILED` | `AuthenticationError` | No | [#authentication-failed](#authentication-failed) |
-| `AWAITING_APPROVAL` | `AwaitingApprovalError` | No | [#awaiting-approval](#awaiting-approval) |
-| `COMPENSATION_FAILED` | `CompensationError` | Yes | [#compensation-failed](#compensation-failed) |
-| `CONFIGURATION_INVALID` | `ConfigurationError` | No | [#configuration-invalid](#configuration-invalid) |
-| `EFFECT_LOG_CONCURRENCY` | `EffectLogConcurrencyError` | Yes | [#effect-log-concurrency](#effect-log-concurrency) |
-| `EFFECT_LOG_FAILED` | `EffectLogError` | Yes | [#effect-log-failed](#effect-log-failed) |
-| `MISSING_SESSION` | `MissingSessionError` | No | [#missing-session](#missing-session) |
-| `NOT_FOUND` | `NotFoundError` | No | [#not-found](#not-found) |
-| `PERMISSION_DENIED` | `PermissionError` | No | [#permission-denied](#permission-denied) |
-| `RATE_LIMITED` | `RateLimitError` | Yes | [#rate-limited](#rate-limited) |
-| `SERIALIZATION_FAILED` | `SerializationError` | No | [#serialization-failed](#serialization-failed) |
-| `SERVER_ERROR` | `ServerError` | Yes | [#server-error](#server-error) |
+| `AUTHENTICATION_FAILED` | `AuthenticationError` | No | [#authentication_failed](#authentication_failed) |
+| `AWAITING_APPROVAL` | `AwaitingApprovalError` | No | [#awaiting_approval](#awaiting_approval) |
+| `COMPENSATION_FAILED` | `CompensationError` | Yes | [#compensation_failed](#compensation_failed) |
+| `CONFIGURATION_INVALID` | `ConfigurationError` | No | [#configuration_invalid](#configuration_invalid) |
+| `EFFECT_LOG_CONCURRENCY` | `EffectLogConcurrencyError` | Yes | [#effect_log_concurrency](#effect_log_concurrency) |
+| `EFFECT_LOG_FAILED` | `EffectLogError` | Yes | [#effect_log_failed](#effect_log_failed) |
+| `MISSING_SESSION` | `MissingSessionError` | No | [#missing_session](#missing_session) |
+| `NOT_FOUND` | `NotFoundError` | No | [#not_found](#not_found) |
+| `PERMISSION_DENIED` | `PermissionError` | No | [#permission_denied](#permission_denied) |
+| `RATE_LIMITED` | `RateLimitError` | Yes | [#rate_limited](#rate_limited) |
+| `SERIALIZATION_FAILED` | `SerializationError` | No | [#serialization_failed](#serialization_failed) |
+| `SERVER_ERROR` | `ServerError` | Yes | [#server_error](#server_error) |
 | `TIMEOUT` | `TimeoutError` | Yes | [#timeout](#timeout) |
-| `TOOL_NOT_REGISTERED` | `ToolNotRegisteredError` | No | [#tool-not-registered](#tool-not-registered) |
-| `TOOL_REGISTRATION_FAILED` | `ToolRegistrationError` | No | [#tool-registration-failed](#tool-registration-failed) |
-| `INVALID_STATE_TRANSITION` | `InvalidStateTransitionError` | No | [#invalid-state-transition](#invalid-state-transition) |
-| `APPROVAL_NOT_FOUND` | `ApprovalNotFoundError` | No | [#approval-not-found](#approval-not-found) |
-| `VALIDATION_FAILED` | `ValidationError` | No | [#validation-failed](#validation-failed) |
+| `TOOL_NOT_REGISTERED` | `ToolNotRegisteredError` | No | [#tool_not_registered](#tool_not_registered) |
+| `TOOL_REGISTRATION_FAILED` | `ToolRegistrationError` | No | [#tool_registration_failed](#tool_registration_failed) |
+| `INVALID_STATE_TRANSITION` | `InvalidStateTransitionError` | No | [#invalid_state_transition](#invalid_state_transition) |
+| `APPROVAL_NOT_FOUND` | `ApprovalNotFoundError` | No | [#approval_not_found](#approval_not_found) |
+| `VALIDATION_FAILED` | `ValidationError` | No | [#validation_failed](#validation_failed) |
 
 ---
 
@@ -46,7 +46,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### AUTHENTICATION_FAILED
 
 **Class:** `AuthenticationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#authentication-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#authentication_failed`
 **Description:** The API key or authentication token provided to the UndoLog proxy is missing, expired, or invalid.
 
 #### Common Causes
@@ -78,7 +78,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### AWAITING_APPROVAL
 
 **Class:** `AwaitingApprovalError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#awaiting-approval`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#awaiting_approval`
 **Description:** The invoked tool is classified under the `Irreversible` tier and requires human approval before execution can proceed.
 
 #### Common Causes
@@ -111,7 +111,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### COMPENSATION_FAILED
 
 **Class:** `CompensationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#compensation-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#compensation_failed`
 **Description:** A compensating action failed during a saga rollback after exhausting all configured retry attempts.
 
 #### Common Causes
@@ -144,7 +144,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### CONFIGURATION_INVALID
 
 **Class:** `ConfigurationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#configuration-invalid`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#configuration_invalid`
 **Description:** The SDK was initialized with invalid, conflicting, or missing configuration options.
 
 #### Common Causes
@@ -176,7 +176,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### EFFECT_LOG_CONCURRENCY
 
 **Class:** `EffectLogConcurrencyError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#effect-log-concurrency`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#effect_log_concurrency`
 **Description:** Optimistic concurrency control detected a conflicting version update on the effect journal entry.
 
 #### Common Causes
@@ -207,7 +207,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### EFFECT_LOG_FAILED
 
 **Class:** `EffectLogError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#effect-log-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#effect_log_failed`
 **Description:** A persistence operation (write, read, or flush) on the effect log storage backend failed.
 
 #### Common Causes
@@ -228,7 +228,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### MISSING_SESSION
 
 **Class:** `MissingSessionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#missing-session`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#missing_session`
 **Description:** A tool decorated with UndoLog safety controls executed without an active session context.
 
 #### Common Causes
@@ -257,7 +257,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### NOT_FOUND
 
 **Class:** `NotFoundError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#not-found`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#not_found`
 **Description:** The requested resource (effect, session, or tool registration) does not exist in storage.
 
 #### Common Causes
@@ -287,7 +287,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### PERMISSION_DENIED
 
 **Class:** `PermissionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#permission-denied`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#permission_denied`
 **Description:** The authenticated principal does not have permission to execute the requested operation.
 
 #### Common Causes
@@ -307,7 +307,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### RATE_LIMITED
 
 **Class:** `RateLimitError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#rate-limited`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#rate_limited`
 **Description:** Request rate limit exceeded for the client or organisation.
 
 #### Common Causes
@@ -339,7 +339,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### SERIALIZATION_FAILED
 
 **Class:** `SerializationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#serialization-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#serialization_failed`
 **Description:** Tool arguments or return values could not be serialized to canonical JSON format.
 
 #### Common Causes
@@ -363,7 +363,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### SERVER_ERROR
 
 **Class:** `ServerError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#server-error`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#server_error`
 **Description:** The UndoLog proxy or upstream engine returned an unexpected HTTP 5xx response.
 
 #### Common Causes
@@ -383,7 +383,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### TIMEOUT
 
 **Class:** `TimeoutError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#timeout`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#timeout`
 **Description:** An operation exceeded its configured deadline before completing.
 
 #### Common Causes
@@ -408,7 +408,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### TOOL_NOT_REGISTERED
 
 **Class:** `ToolNotRegisteredError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#tool-not-registered`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#tool_not_registered`
 **Description:** An agent attempted to invoke a tool that has not been registered in the effect engine registry.
 
 #### Common Causes
@@ -434,7 +434,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### TOOL_REGISTRATION_FAILED
 
 **Class:** `ToolRegistrationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#tool-registration-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#tool_registration_failed`
 **Description:** Failed to register a tool in the effect engine registry.
 
 #### Common Causes
@@ -453,7 +453,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### INVALID_STATE_TRANSITION
 
 **Class:** `InvalidStateTransitionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#invalid-state-transition`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#invalid_state_transition`
 **Description:** Attempted an effect state change that violates the UndoLog state machine lifecycle.
 
 #### Common Causes
@@ -476,7 +476,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### APPROVAL_NOT_FOUND
 
 **Class:** `ApprovalNotFoundError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#approval-not-found`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#approval_not_found`
 **Description:** The specified approval request ID does not exist or has already been resolved.
 
 #### Common Causes
@@ -495,7 +495,7 @@ Every error thrown by the UndoLog SDK inherits from `UndoLogError`. Each instanc
 ### VALIDATION_FAILED
 
 **Class:** `ValidationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#validation-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/error-codes#validation_failed`
 **Description:** Input parameters or arguments failed schema validation constraints.
 
 #### Common Causes
