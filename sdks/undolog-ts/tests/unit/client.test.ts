@@ -252,6 +252,45 @@ describe("intercept()", () => {
     expect(result.status).toBe("committed");
   });
 
+  it("keeps the proxy's cached `result` on a replay", async () => {
+    const cached = { success: true, output: { ticketId: "tkt_1" }, duration_ms: 4 };
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse(proxyInterceptResponse({ status: "replayed", result: cached })),
+    );
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    const result = await client.intercept(buildDefaultParams());
+
+    expect(result.cachedResult).toEqual(cached);
+  });
+
+  it("prefers `cached_result` over `result` on a replay, as the Python client does", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse(
+        proxyInterceptResponse({
+          status: "replayed",
+          cached_result: { success: true, output: "engine" },
+          result: { success: true, output: "proxy" },
+        }),
+      ),
+    );
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    const result = await client.intercept(buildDefaultParams());
+
+    expect(result.cachedResult).toEqual({ success: true, output: "engine" });
+  });
+
+  it("does not set cachedResult when the call executes", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(proxyInterceptResponse()));
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    const result = await client.intercept(buildDefaultParams());
+
+    expect(result.status).toBe("pending");
+    expect("cachedResult" in result).toBe(false);
+  });
+
   it("throws AwaitingApprovalError for pending_approval proxy response", async () => {
     vi.mocked(fetch).mockResolvedValue(
       jsonResponse({ status: "pending_approval", approval_id: "aprv_001" }),
@@ -623,6 +662,36 @@ describe("commit()", () => {
       "http://localhost:8080/effects/eff_001/commit",
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  it("sends an empty body when called without options", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ effectId: "eff_001", status: "committed" }));
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    await client.commit("eff_001");
+
+    expect(parseRequestBody()).toEqual({});
+  });
+
+  it("sends the result in the Python SDK's ToolResult envelope with the session ID", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ effectId: "eff_001", status: "committed" }));
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    await client.commit("eff_001", { result: { ticketId: "tkt_1" }, sessionId: "sess_1" });
+
+    expect(parseRequestBody()).toEqual({
+      session_id: "sess_1",
+      result: { success: true, output: { ticketId: "tkt_1" } },
+    });
+  });
+
+  it("sends an undefined result as null output so it survives JSON", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ effectId: "eff_001", status: "committed" }));
+    client = new UndoLogClient({ baseUrl: "http://localhost:8080" });
+
+    await client.commit("eff_001", { result: undefined });
+
+    expect(parseRequestBody()).toEqual({ result: { success: true, output: null } });
   });
 
   it("gracefully handles 404 (proxy already committed inline)", async () => {

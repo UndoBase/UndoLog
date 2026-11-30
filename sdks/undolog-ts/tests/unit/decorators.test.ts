@@ -92,7 +92,46 @@ describe("Execute flow (Compensable)", () => {
       tier: ToolTier.Compensable,
     });
     expect(fn).toHaveBeenCalledWith({ arg: 1 }, undefined);
-    expect(commit).toHaveBeenCalledWith("eff_001");
+    expect(commit).toHaveBeenCalledWith("eff_001", { result: "executed", sessionId: "sess_abc" });
+  });
+
+  it("commits without a cached result when the result cannot be encoded as JSON", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect());
+    const commit = vi.spyOn(client, "commit").mockResolvedValue(mockEffect({ status: "committed" }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const circular: Record<string, unknown> = { id: 1 };
+    circular.self = circular;
+
+    for (const result of [10n, circular]) {
+      commit.mockClear();
+      const tool = wrapTool(client, {
+        name: "odd_result_tool",
+        tier: ToolTier.Compensable,
+        fn: vi.fn().mockResolvedValue(result),
+      });
+
+      await expect(tool({})).resolves.toBe(result);
+      expect(commit).toHaveBeenCalledWith("eff_001", { sessionId: "sess_abc" });
+    }
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("not JSON-serializable"),
+      "odd_result_tool",
+      "eff_001",
+    );
+  });
+
+  it("caches an undefined result, which encodes as null output", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect());
+    const commit = vi.spyOn(client, "commit").mockResolvedValue(mockEffect({ status: "committed" }));
+
+    const tool = wrapTool(client, {
+      name: "void_tool",
+      tier: ToolTier.Compensable,
+      fn: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await expect(tool({})).resolves.toBeUndefined();
+    expect(commit).toHaveBeenCalledWith("eff_001", { result: undefined, sessionId: "sess_abc" });
   });
 
   it("calls fail when fn throws and re-throws the original error", async () => {
@@ -196,38 +235,75 @@ describe("AwaitingApproval flow (Irreversible)", () => {
   });
 });
 
+// A replay returns the cached output and never re-runs the tool.
 describe("Replay flow (already committed)", () => {
-  it("re-executes fn but skips commit when effect status is committed", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+  function replayed(cachedResult: unknown): EffectRecord {
+    return mockEffect({ status: "committed", cachedResult });
+  }
+
+  it("returns the cached output without calling fn, commit, or fail", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(
+      replayed({ success: true, output: { ticketId: "tkt_1" }, duration_ms: 3 }),
+    );
     const commit = vi.spyOn(client, "commit");
-    const fn = vi.fn().mockResolvedValue("replayed");
-
-    const tool = wrapTool(client, { name: "replay_tool", tier: ToolTier.Compensable, fn });
-
-    await expect(tool({})).resolves.toBe("replayed");
-    expect(fn).toHaveBeenCalled();
-    expect(commit).not.toHaveBeenCalled();
-  });
-
-  it("skips fail when replayed tool throws", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
     const fail = vi.spyOn(client, "fail");
-    const fn = vi.fn().mockRejectedValue(new Error("replay_err"));
+    const fn = vi.fn().mockResolvedValue({ ticketId: "tkt_2" });
 
     const tool = wrapTool(client, { name: "replay_tool", tier: ToolTier.Compensable, fn });
 
-    await expect(tool({})).rejects.toThrow("replay_err");
+    await expect(tool({})).resolves.toEqual({ ticketId: "tkt_1" });
+    expect(fn).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
     expect(fail).not.toHaveBeenCalled();
   });
 
-  it("still returns result when commit is skipped in replay", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
-    vi.spyOn(client, "commit");
-    const fn = vi.fn().mockResolvedValue("replay_result");
+  it("does not run a tool that would throw, because it never runs on replay", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(replayed({ success: true, output: "first" }));
+    const fn = vi.fn().mockRejectedValue(new Error("must_not_run"));
+
+    const tool = wrapTool(client, { name: "replay_tool", tier: ToolTier.Compensable, fn });
+
+    await expect(tool({})).resolves.toBe("first");
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("returns falsy cached outputs unchanged", async () => {
+    const fn = vi.fn();
+    const tool = wrapTool(client, { name: "tool", tier: ToolTier.Compensable, fn });
+
+    for (const output of [null, 0, false, ""]) {
+      vi.spyOn(client, "intercept").mockResolvedValue(replayed({ success: true, output }));
+      await expect(tool({})).resolves.toBe(output);
+    }
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("passes a cached result without an output key through unchanged", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(replayed({ legacy: true }));
+    const fn = vi.fn();
 
     const tool = wrapTool(client, { name: "tool", tier: ToolTier.Compensable, fn });
 
-    await expect(tool({})).resolves.toBe("replay_result");
+    await expect(tool({})).resolves.toEqual({ legacy: true });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("returns undefined when the server sent no cached result", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+    const fn = vi.fn();
+
+    const tool = wrapTool(client, { name: "tool", tier: ToolTier.Compensable, fn });
+
+    await expect(tool({})).resolves.toBeUndefined();
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("does not unwrap an array cached result", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(replayed([1, 2]));
+
+    const tool = wrapTool(client, { name: "tool", tier: ToolTier.Compensable, fn: vi.fn() });
+
+    await expect(tool({})).resolves.toEqual([1, 2]);
   });
 });
 
