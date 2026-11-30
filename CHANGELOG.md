@@ -98,6 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the site navigation, and listed six guides and reference pages that had
   no sidebar entry.
 
+- Website: added tests for the built site that check every link, anchor,
+  and highlighted code block, and that every docs page is in the
+  navigation, run by ``make test-www``.
+
+- Website: added icons and landing page descriptions for the
+  Troubleshooting, Runbooks, and Design docs sections.
+
 ### Changed
 
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.1.
@@ -108,6 +115,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Documentation: rewrote the root README around the tier model, with a
   framework support table and quickstarts for Python and TypeScript.
+
+- Website: redesigned the home page, added a How it works walkthrough, a
+  light theme, Python and TypeScript code tabs, and a styled 404 page.
+
+### Removed
+
+- Website: removed the ``lucide-react`` and ``prism-react-renderer``
+  dependencies, which the redesigned pages no longer use.
 
 ### Fixed
 
@@ -137,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Documentation: fixed the SDK error code pages linking to anchors that
   did not exist, and updated the runbook URL printed for each error.
+
+- Website: fixed docs heading anchors and code highlighting that the HTML
+  sanitizer stripped, and links to repository files, including
+  non-markdown files inside ``docs/``, that pointed at missing pages.
 
 ### Security
 

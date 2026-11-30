@@ -79,7 +79,7 @@ test-python:
 	cd sdks/undolog-py && python -m pytest -v
 
 test-www:
-	cd apps/www && npm run build
+	cd apps/www && npm run build && npm test
 
 doc-rust:
 	RUSTDOCFLAGS="-D missing_docs" cargo doc --no-deps --workspace --exclude undolog-engine

@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!page) return { title: "Not Found" };
 
   return {
-    title: `${page.title}. UndoLog Docs`,
+    title: `${page.title} | Docs`,
     description: page.description,
   };
 }

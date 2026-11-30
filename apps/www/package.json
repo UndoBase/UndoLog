@@ -5,14 +5,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "node --test tests/"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
     "js-yaml": "^4.1.0",
-    "lucide-react": "^1.16.0",
     "next": "^15.5.28",
-    "prism-react-renderer": "^2.4.1",
     "react": "^19",
     "react-dom": "^19",
     "rehype-autolink-headings": "^7.1.0",
