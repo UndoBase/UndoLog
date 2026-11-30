@@ -94,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.1.
 
+- SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.2.
+
 ### Fixed
 
 - Engine: synchronized standalone migration CLI with migration 0005 to
@@ -105,6 +107,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and synchronized step counter for concurrent calls in Python SDK.
 - SDK: added missing-session runtime guard throwing ``MissingSessionError``
   and synchronized step counter for concurrent tool invocations.
+
+- SDK: fixed TypeScript ``wrapTool`` re-running a tool when the server
+  replays a committed call; it now returns the cached output, as the
+  Python SDK does. ``UndoLogClient.commit`` sends the tool result so it
+  can be replayed, and replayed effects expose ``cachedResult``.
 
 ### Security
 

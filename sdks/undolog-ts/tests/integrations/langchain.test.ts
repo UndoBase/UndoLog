@@ -182,7 +182,7 @@ describe("createUndologTool Compensable flow", () => {
       tier: ToolTier.Compensable,
     });
     expect(func).toHaveBeenCalledWith({ arg: 1 }, undefined);
-    expect(commit).toHaveBeenCalledWith("eff_001");
+    expect(commit).toHaveBeenCalledWith("eff_001", expect.objectContaining({ sessionId: expect.any(String) }));
   });
 
   it("calls fail when execute throws and re-throws the original error", async () => {
@@ -299,8 +299,10 @@ describe("createUndologTool Irreversible flow", () => {
 });
 
 describe("createUndologTool replay flow", () => {
-  it("re-executes func but skips commit when status is committed", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+  it("returns the cached output without re-running the tool on replay", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached" } }),
+    );
     const commit = vi.spyOn(client, "commit");
     const func = vi.fn().mockResolvedValue("replayed");
 
@@ -316,13 +318,15 @@ describe("createUndologTool replay flow", () => {
     );
 
     const result = await tool.func({});
-    expect(result).toBe("replayed");
-    expect(func).toHaveBeenCalled();
+    expect(result).toBe("cached");
+    expect(func).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
   });
 
-  it("skips fail when replayed tool throws", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+  it("never runs the tool or calls fail on replay", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached" } }),
+    );
     const fail = vi.spyOn(client, "fail");
     const func = vi.fn().mockRejectedValue(new Error("replay_err"));
 
@@ -337,7 +341,8 @@ describe("createUndologTool replay flow", () => {
       { tier: ToolTier.Compensable },
     );
 
-    await expect(tool.func({})).rejects.toThrow("replay_err");
+    await expect(tool.func({})).resolves.toBe("cached");
+    expect(func).not.toHaveBeenCalled();
     expect(fail).not.toHaveBeenCalled();
   });
 });
@@ -458,7 +463,7 @@ describe("wrapLangChainAgent and wrapLangChainTools", () => {
 
     const result = await wrapped.invoke({ query: "pricing" });
     expect(result).toBe("search_results and 42");
-    expect(client.commit).toHaveBeenCalledWith("eff_001");
+    expect(client.commit).toHaveBeenCalledWith("eff_001", expect.objectContaining({ sessionId: expect.any(String) }));
   });
 
   it("intercepts tool calls inside LangChain agent execution loops", async () => {
@@ -566,13 +571,13 @@ describe("wrapLangChainAgent and wrapLangChainTools", () => {
     );
   });
 
-  it("replay status committed skips re-commit while returning re-executed values", async () => {
+  it("replay returns the cached value without re-invoking the tool or re-committing", async () => {
     vi.spyOn(client, "intercept").mockResolvedValue(
-      mockEffect({ status: "committed" }),
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached_value" } }),
     );
     const commitSpy = vi.spyOn(client, "commit");
 
-    const invokeSpy = vi.fn().mockResolvedValue("replayed_value");
+    const invokeSpy = vi.fn().mockResolvedValue("fresh_value");
     const tool = {
       name: "replay_action",
       invoke: invokeSpy,
@@ -586,20 +591,22 @@ describe("wrapLangChainAgent and wrapLangChainTools", () => {
     const wrapped = wrapLangChainAgent(client, executor);
     const result = await wrapped.invoke({});
 
-    expect(result).toBe("replayed_value");
-    expect(invokeSpy).toHaveBeenCalled();
+    expect(result).toBe("cached_value");
+    expect(invokeSpy).not.toHaveBeenCalled();
     expect(commitSpy).not.toHaveBeenCalled();
   });
 
-  it("skips fail callback when replayed tool throws", async () => {
+  it("replay never runs a tool that would throw, so fail is not called", async () => {
     vi.spyOn(client, "intercept").mockResolvedValue(
-      mockEffect({ status: "committed" }),
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached_value" } }),
     );
     const failSpy = vi.spyOn(client, "fail");
 
+    // Keep a handle on the original: wrapping replaces tool.call.
+    const callSpy = vi.fn().mockRejectedValue(new Error("replay_crash"));
     const tool = {
       name: "flaky_replay",
-      call: vi.fn().mockRejectedValue(new Error("replay_crash")),
+      call: callSpy,
     };
 
     const executor = {
@@ -608,7 +615,8 @@ describe("wrapLangChainAgent and wrapLangChainTools", () => {
     };
 
     const wrapped = wrapLangChainAgent(client, executor);
-    await expect(wrapped.invoke({})).rejects.toThrow("replay_crash");
+    await expect(wrapped.invoke({})).resolves.toBe("cached_value");
+    expect(callSpy).not.toHaveBeenCalled();
     expect(failSpy).not.toHaveBeenCalled();
   });
 

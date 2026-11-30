@@ -37,6 +37,16 @@ export interface EffectRecord {
   tier: ToolTier;
   /** RFC 3339 timestamp of creation. */
   createdAt: string;
+  /** On a replay, the ``ToolResult`` cached when this effect first committed. */
+  cachedResult?: unknown;
+}
+
+/** Options for {@link UndoLogClient.commit}. */
+export interface CommitOptions {
+  /** The tool's return value, cached for replay. Must be JSON-serializable. */
+  result?: unknown;
+  /** Session the effect belongs to. */
+  sessionId?: string;
 }
 
 /** Record returned by the UndoLog server for a session query. */
@@ -216,7 +226,7 @@ export class UndoLogClient {
 
     const isReplay = proxyStatus === "replayed";
 
-    return {
+    const record: EffectRecord = {
       effectId: proxyResp.effect_id as string ?? randomUUID(),
       sessionId,
       stepIndex,
@@ -226,6 +236,11 @@ export class UndoLogClient {
       tier: params.tier,
       createdAt: new Date().toISOString(),
     };
+    if (isReplay) {
+      // The proxy sends `result`. The engine calls it `cached_result`.
+      record.cachedResult = proxyResp.cached_result ?? proxyResp.result;
+    }
+    return record;
   }
 
   /**
@@ -237,20 +252,29 @@ export class UndoLogClient {
    * is not implemented (404), the commit is assumed successful.
    *
    * @param effectId - Effect identifier returned by ``intercept()``.
+   * @param options - The tool result to cache for replay, and the session ID.
    * @returns Updated effect record reflecting committed status.
    *
    * @example
    * ```ts
    * const effect = await client.intercept({ /* ... *\/ });
-   * await client.commit(effect.effectId);
+   * await client.commit(effect.effectId, { result, sessionId: effect.sessionId });
    * ```
    */
-  async commit(effectId: string): Promise<EffectRecord> {
+  async commit(effectId: string, options?: CommitOptions): Promise<EffectRecord> {
+    const body: Record<string, unknown> = {};
+    if (options?.sessionId !== undefined) {
+      body.session_id = options.sessionId;
+    }
+    if (options !== undefined && "result" in options) {
+      // The Python SDK's envelope. JSON has no undefined, so it becomes null.
+      body.result = { success: true, output: options.result ?? null };
+    }
     try {
       return await this.#http.request<EffectRecord>({
         method: "PUT",
         path: `/effects/${encodeURIComponent(effectId)}/commit`,
-        body: {},
+        body,
       });
     } catch (err) {
       if (err instanceof NotFoundError) {

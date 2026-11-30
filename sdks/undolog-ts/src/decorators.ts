@@ -81,16 +81,14 @@ export type WrappedTool<
  * fail overhead.
  *
  * **Execute** -- For Compensable and Irreversible tools, the wrapper calls
- * ``client.intercept()`` before execution. On success it commits the effect;
- * on failure it records the failure via ``client.fail()`` and re-throws the
- * original error.
+ * ``client.intercept()`` before execution. On success it commits the effect
+ * together with the tool's result, so the server can replay it; on failure it
+ * records the failure via ``client.fail()`` and re-throws the original error.
  *
  * **Replay** -- If the server returns an effect record with status
- * ``"committed"`` (indicating this exact call was already recorded and
- * committed in a previous attempt), the wrapper still re-executes the tool
- * function to produce a fresh result but skips the redundant commit call.
- * If the re-execution fails, the fail callback is also skipped because the
- * effect was already committed.
+ * ``"committed"`` (this exact call already committed in a previous attempt),
+ * the wrapper returns the cached output from ``effect.cachedResult`` without
+ * calling the tool function again, so a retry never repeats a side effect.
  *
  * **AwaitingApproval** -- For Irreversible-tier tools,
  * ``client.intercept()`` throws ``AwaitingApprovalError`` before the tool
@@ -150,6 +148,27 @@ function extractSession(context: unknown): UndoLogSession | undefined {
   return undefined;
 }
 
+/**
+ * Unwrap ``output`` from a replayed ``ToolResult`` so a replay returns the
+ * same shape as a first run. Other values pass through unchanged.
+ */
+function unwrapReplayResult(cached: unknown): unknown {
+  if (cached !== null && typeof cached === "object" && !Array.isArray(cached) && "output" in cached) {
+    return (cached as { output: unknown }).output;
+  }
+  return cached;
+}
+
+/** Whether ``JSON.stringify`` can encode the value without throwing. */
+function isJsonSerializable(value: unknown): boolean {
+  try {
+    JSON.stringify(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function wrapTool<
   TArgs extends Record<string, unknown>,
   TResult,
@@ -188,44 +207,57 @@ export function wrapTool<
       sessionId: explicitSessionId,
     });
 
-    const isReplay = effect.status === "committed";
+    // Replay: return the cached output instead of running the tool again.
+    if (effect.status === "committed") {
+      return unwrapReplayResult(effect.cachedResult) as TResult;
+    }
 
     let result: TResult;
     try {
       result = await fn(args, context);
     } catch (err) {
-      if (!isReplay) {
-        try {
-          await client.fail(
-            effect.effectId,
-            err instanceof Error ? err.message : String(err),
-          );
-        } catch {
-          console.warn(
-            "[undolog] Failed to record effect failure; effect %s may be stuck in pending",
-            effect.effectId,
-          );
-        }
+      try {
+        await client.fail(
+          effect.effectId,
+          err instanceof Error ? err.message : String(err),
+        );
+      } catch {
+        console.warn(
+          "[undolog] Failed to record effect failure; effect %s may be stuck in pending",
+          effect.effectId,
+        );
       }
       throw err;
     }
 
-    if (!isReplay) {
-      try {
-        await client.commit(effect.effectId);
-      } catch (commitErr) {
+    // A result JSON cannot encode is not cached, so a call that already
+    // ran is still committed instead of failing.
+    const cacheable = isJsonSerializable(result);
+    if (!cacheable) {
+      console.warn(
+        "[undolog] Result of %s is not JSON-serializable; committing effect %s without it, so a replay cannot return it",
+        name,
+        effect.effectId,
+      );
+    }
+
+    try {
+      await client.commit(
+        effect.effectId,
+        cacheable ? { result, sessionId: effect.sessionId } : { sessionId: effect.sessionId },
+      );
+    } catch (commitErr) {
+      console.warn(
+        "[undolog] Failed to commit effect %s; effect may be stuck in pending",
+        effect.effectId,
+      );
+      if (isCompensable(tier) && compensation !== undefined) {
         console.warn(
-          "[undolog] Failed to commit effect %s; effect may be stuck in pending",
+          "[undolog] Attempting compensation for effect %s after commit failure",
           effect.effectId,
         );
-        if (isCompensable(tier) && compensation !== undefined) {
-          console.warn(
-            "[undolog] Attempting compensation for effect %s after commit failure",
-            effect.effectId,
-          );
-        }
-        throw commitErr;
       }
+      throw commitErr;
     }
 
     return result;

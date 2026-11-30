@@ -129,7 +129,7 @@ describe("undologTool Compensable flow", () => {
       tier: ToolTier.Compensable,
     });
     expect(execute).toHaveBeenCalledWith({ arg: 1 }, undefined);
-    expect(commit).toHaveBeenCalledWith("eff_001");
+    expect(commit).toHaveBeenCalledWith("eff_001", expect.objectContaining({ sessionId: expect.any(String) }));
   });
 
   it("calls fail when execute throws and re-throws the original error", async () => {
@@ -315,8 +315,10 @@ describe("undologTool session param omission", () => {
 });
 
 describe("undologTool replay flow", () => {
-  it("re-executes execute but skips commit when status is committed", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+  it("returns the cached output without re-running the tool on replay", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached" } }),
+    );
     const commit = vi.spyOn(client, "commit");
     const execute = vi.fn().mockResolvedValue("replayed");
 
@@ -326,13 +328,15 @@ describe("undologTool replay flow", () => {
       { toolName: "replay_tool", tier: ToolTier.Compensable },
     );
 
-    await expect(tool.execute({})).resolves.toBe("replayed");
-    expect(execute).toHaveBeenCalled();
+    await expect(tool.execute({})).resolves.toBe("cached");
+    expect(execute).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
   });
 
-  it("skips fail when replayed tool throws", async () => {
-    vi.spyOn(client, "intercept").mockResolvedValue(mockEffect({ status: "committed" }));
+  it("never runs the tool or calls fail on replay", async () => {
+    vi.spyOn(client, "intercept").mockResolvedValue(
+      mockEffect({ status: "committed", cachedResult: { success: true, output: "cached" } }),
+    );
     const fail = vi.spyOn(client, "fail");
     const execute = vi.fn().mockRejectedValue(new Error("replay_err"));
 
@@ -342,7 +346,8 @@ describe("undologTool replay flow", () => {
       { toolName: "replay_tool", tier: ToolTier.Compensable },
     );
 
-    await expect(tool.execute({})).rejects.toThrow("replay_err");
+    await expect(tool.execute({})).resolves.toBe("cached");
+    expect(execute).not.toHaveBeenCalled();
     expect(fail).not.toHaveBeenCalled();
   });
 });
@@ -563,7 +568,7 @@ describe("wrapVercelAITools", () => {
     expect(intercept).toHaveBeenCalledWith(
       expect.objectContaining({ toolName: "success_tool" }),
     );
-    expect(commit).toHaveBeenCalledWith("eff_001");
+    expect(commit).toHaveBeenCalledWith("eff_001", expect.objectContaining({ sessionId: expect.any(String) }));
 
     await expect(tools.failing_tool.execute({})).rejects.toThrow("tool_crashed");
     expect(fail).toHaveBeenCalledWith("eff_001", "tool_crashed");

@@ -5,6 +5,7 @@ export type {
   SessionRecord,
   UndoLogClientOptions,
   InterceptParams,
+  CommitOptions,
 } from "./client.js";
 
 export { UndoLogAdminClient } from "./admin.js";
