@@ -12,11 +12,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
-ERROR_DOCS_BASE_URL = "https://undolog.dev/docs/troubleshooting/errors"
+ERROR_DOCS_BASE_URL = (
+    "https://undolog.undobase.com/docs/troubleshooting/python-error-codes"
+)
 
 
 def format_runbook_url(code: str) -> str:
     """Construct the canonical troubleshooting runbook URL for an error code.
+
+    The anchor matches the heading id the docs site and GitHub generate:
+    ``AUTHENTICATION_FAILED`` becomes ``#authentication_failed``.
 
     Parameters:
         code: Machine-readable error code.
@@ -27,8 +32,8 @@ def format_runbook_url(code: str) -> str:
     if not code:
         return ERROR_DOCS_BASE_URL
     slug = code.strip().lower()
-    slug = re.sub(r"[_\s]+", "-", slug)
-    clean_slug = re.sub(r"[^a-z0-9-]", "", slug)
+    slug = re.sub(r"\s+", "-", slug)
+    clean_slug = re.sub(r"[^a-z0-9_-]", "", slug)
     return f"{ERROR_DOCS_BASE_URL}#{clean_slug}" if clean_slug else ERROR_DOCS_BASE_URL
 
 

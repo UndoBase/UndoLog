@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "undolog-sdk"
-version = "0.1.0"
+version = "0.1.1"
 description = "Python SDK for the UndoLog effect-tracking and exactly-once execution system"
 readme = "README.md"
 license = "Apache-2.0"

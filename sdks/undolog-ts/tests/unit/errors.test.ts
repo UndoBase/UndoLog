@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import {
   UndoLogError,
@@ -27,15 +29,15 @@ import {
 } from "../../src/errors.js";
 
 describe("formatErrorDocsUrl", () => {
-  it("formats upper snake case error codes into lowercase kebab runbook URLs", () => {
+  it("formats error codes into anchors that match the docs heading ids", () => {
     expect(formatErrorDocsUrl(ErrorCodes.AUTHENTICATION_FAILED)).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#authentication-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#authentication_failed"
     );
     expect(formatErrorDocsUrl(ErrorCodes.MISSING_SESSION)).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#missing-session"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#missing_session"
     );
     expect(formatErrorDocsUrl(ErrorCodes.TIMEOUT)).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#timeout"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#timeout"
     );
   });
 
@@ -45,10 +47,10 @@ describe("formatErrorDocsUrl", () => {
 
   it("handles whitespace and special characters cleanly", () => {
     expect(formatErrorDocsUrl(" CUSTOM_CODE ")).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#custom-code"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#custom_code"
     );
     expect(formatErrorDocsUrl("error with spaces")).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#error-with-spaces"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#error-with-spaces"
     );
   });
 });
@@ -63,7 +65,7 @@ describe("UndoLogError base class", () => {
     expect(err.message).toBe("Something broke");
     expect(err.timestamp).toBeGreaterThan(0);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#custom-code"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#custom_code"
     );
   });
 
@@ -80,7 +82,7 @@ describe("UndoLogError base class", () => {
     expect(json.code).toBe("TEST_ERROR");
     expect(json.message).toBe("Test message");
     expect(json.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#test-error"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#test_error"
     );
     expect(json.timestamp).toBe(err.timestamp);
   });
@@ -92,7 +94,7 @@ describe("UndoLogError base class", () => {
     expect(parsed.code).toBe("SERIALIZE_TEST");
     expect(parsed.message).toBe("Serialization message");
     expect(parsed.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#serialize-test"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#serialize_test"
     );
     expect(parsed.name).toBe("UndoLogError");
     expect(parsed.timestamp).toBe(err.timestamp);
@@ -104,7 +106,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new AuthenticationError("token expired");
     expect(err.code).toBe(ErrorCodes.AUTHENTICATION_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#authentication-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#authentication_failed"
     );
     expect(err.reason).toBe("token expired");
     expect(err.toJSON().reason).toBe("token expired");
@@ -118,7 +120,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     );
     expect(err.code).toBe(ErrorCodes.AWAITING_APPROVAL);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#awaiting-approval"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#awaiting_approval"
     );
     expect(err.toolName).toBe("deleteDatabase");
     expect(err.args).toEqual({ env: "prod" });
@@ -133,7 +135,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new CompensationError("undoPayment", undefined, cause);
     expect(err.code).toBe(ErrorCodes.COMPENSATION_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#compensation-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#compensation_failed"
     );
     expect(err.fnName).toBe("undoPayment");
     expect(err.cause).toBe(cause);
@@ -144,7 +146,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new ConfigurationError("Missing apiKey", "apiKey");
     expect(err.code).toBe(ErrorCodes.CONFIGURATION_INVALID);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#configuration-invalid"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#configuration_invalid"
     );
     expect(err.key).toBe("apiKey");
     expect(err.toJSON().key).toBe("apiKey");
@@ -154,7 +156,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new EffectLogError("write");
     expect(err.code).toBe(ErrorCodes.EFFECT_LOG_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#effect-log-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#effect_log_failed"
     );
     expect(err.operation).toBe("write");
     expect(err.toJSON().operation).toBe("write");
@@ -164,7 +166,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new EffectLogConcurrencyError("commit", 2, 3);
     expect(err.code).toBe(ErrorCodes.EFFECT_LOG_CONCURRENCY);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#effect-log-concurrency"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#effect_log_concurrency"
     );
     expect(err.expectedVersion).toBe(2);
     expect(err.actualVersion).toBe(3);
@@ -177,7 +179,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new MissingSessionError("sendEmail");
     expect(err.code).toBe(ErrorCodes.MISSING_SESSION);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#missing-session"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#missing_session"
     );
     expect(err.toolName).toBe("sendEmail");
     expect(err.toJSON().toolName).toBe("sendEmail");
@@ -185,7 +187,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const aliasErr = new MissingSessionContextError("sendEmail");
     expect(aliasErr).toBeInstanceOf(MissingSessionError);
     expect(aliasErr.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#missing-session"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#missing_session"
     );
   });
 
@@ -193,7 +195,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new NotFoundError("effect", "eff_999");
     expect(err.code).toBe(ErrorCodes.NOT_FOUND);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#not-found"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#not_found"
     );
     expect(err.resourceType).toBe("effect");
     expect(err.resourceId).toBe("eff_999");
@@ -206,7 +208,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new PermissionError("tools:execute:dangerous");
     expect(err.code).toBe(ErrorCodes.PERMISSION_DENIED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#permission-denied"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#permission_denied"
     );
     expect(err.permission).toBe("tools:execute:dangerous");
     expect(err.toJSON().permission).toBe("tools:execute:dangerous");
@@ -216,7 +218,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new RateLimitError("Too many calls", 45);
     expect(err.code).toBe(ErrorCodes.RATE_LIMITED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#rate-limited"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#rate_limited"
     );
     expect(err.retryAfterSeconds).toBe(45);
     expect(err.toJSON().retryAfterSeconds).toBe(45);
@@ -227,7 +229,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new SerializationError("json", undefined, cause);
     expect(err.code).toBe(ErrorCodes.SERIALIZATION_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#serialization-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#serialization_failed"
     );
     expect(err.format).toBe("json");
     expect(err.cause).toBe(cause);
@@ -238,7 +240,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new ServerError(503, "Service unavailable");
     expect(err.code).toBe(ErrorCodes.SERVER_ERROR);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#server-error"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#server_error"
     );
     expect(err.statusCode).toBe(503);
     expect(err.toJSON().statusCode).toBe(503);
@@ -248,7 +250,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new TimeoutError("engine_rpc", 5000);
     expect(err.code).toBe(ErrorCodes.TIMEOUT);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#timeout"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#timeout"
     );
     expect(err.operation).toBe("engine_rpc");
     expect(err.timeoutMs).toBe(5000);
@@ -261,7 +263,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new ToolNotRegisteredError("unknownTool");
     expect(err.code).toBe(ErrorCodes.TOOL_NOT_REGISTERED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#tool-not-registered"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#tool_not_registered"
     );
     expect(err.toolName).toBe("unknownTool");
     expect(err.toJSON().toolName).toBe("unknownTool");
@@ -271,7 +273,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new ToolRegistrationError("duplicateTool", "Name conflict");
     expect(err.code).toBe(ErrorCodes.TOOL_REGISTRATION_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#tool-registration-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#tool_registration_failed"
     );
     expect(err.toolName).toBe("duplicateTool");
     expect(err.reason).toBe("Name conflict");
@@ -284,7 +286,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new InvalidStateTransitionError("committed", "pending");
     expect(err.code).toBe(ErrorCodes.INVALID_STATE_TRANSITION);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#invalid-state-transition"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#invalid_state_transition"
     );
     expect(err.currentState).toBe("committed");
     expect(err.targetState).toBe("pending");
@@ -297,7 +299,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     const err = new ApprovalNotFoundError("apr_missing");
     expect(err.code).toBe(ErrorCodes.APPROVAL_NOT_FOUND);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#approval-not-found"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#approval_not_found"
     );
     expect(err.approvalId).toBe("apr_missing");
     expect(err.toJSON().approvalId).toBe("apr_missing");
@@ -311,7 +313,7 @@ describe("Structured Error Taxonomy: Subclass codes and runbook URLs", () => {
     );
     expect(err.code).toBe(ErrorCodes.VALIDATION_FAILED);
     expect(err.docsUrl).toBe(
-      "https://undolog.dev/docs/troubleshooting/errors#validation-failed"
+      "https://undolog.undobase.com/docs/troubleshooting/error-codes#validation_failed"
     );
     expect(err.field).toBe("count");
     expect(err.constraint).toBe("count > 0");
@@ -339,16 +341,25 @@ describe("Taxonomy Completeness", () => {
     expect(codes.length).toBeGreaterThanOrEqual(13);
   });
 
-  it("maps every registered error code to a valid troubleshooting runbook URL", () => {
+  it("links every error code to a heading that exists on the troubleshooting page", () => {
+    const page = readFileSync(
+      fileURLToPath(new URL("../../../../docs/troubleshooting/error-codes.md", import.meta.url)),
+      "utf-8",
+    );
+    // "### AUTHENTICATION_FAILED" becomes the id "authentication_failed".
+    const headingIds = new Set(
+      [...page.matchAll(/^#{2,4} ([A-Z_]+)\s*$/gm)].map((m) => m[1]!.toLowerCase()),
+    );
+
     for (const code of Object.values(ErrorCodes)) {
       const url = formatErrorDocsUrl(code as ErrorCode);
-      expect(url.startsWith("https://undolog.dev/docs/troubleshooting/errors#")).toBe(
-        true
-      );
-      const slug = url.split("#")[1];
-      expect(slug).toBeDefined();
-      expect(slug).toMatch(/^[a-z0-9-]+$/);
+      expect(url.startsWith(`${ERROR_DOCS_BASE_URL}#`)).toBe(true);
+      expect(headingIds, `no heading for ${code}`).toContain(url.split("#")[1]);
     }
+  });
+
+  it("points at the published troubleshooting page", () => {
+    expect(ERROR_DOCS_BASE_URL).toBe("https://undolog.undobase.com/docs/troubleshooting/error-codes");
   });
 
   it("JSON.stringify preserves code, message, and docsUrl on all error instances", () => {

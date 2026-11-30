@@ -7,11 +7,14 @@
  * @module
  */
 
-/** Base URL for troubleshooting runbooks. */
-export const ERROR_DOCS_BASE_URL = "https://undolog.dev/docs/troubleshooting/errors";
+/** Base URL of the TypeScript SDK's troubleshooting runbooks. */
+export const ERROR_DOCS_BASE_URL = "https://undolog.undobase.com/docs/troubleshooting/error-codes";
 
 /**
  * Constructs the canonical troubleshooting runbook URL for an error code.
+ *
+ * The anchor matches the heading id the docs site and GitHub generate:
+ * "AUTHENTICATION_FAILED" becomes "#authentication_failed".
  *
  * @param code - Machine-readable error code (e.g. "AUTHENTICATION_FAILED").
  * @returns Formatted URL linking to the error's section anchor.
@@ -23,8 +26,8 @@ export function formatErrorDocsUrl(code: string): string {
   const slug = code
     .trim()
     .toLowerCase()
-    .replace(/[_\s]+/g, "-")
-    .replace(/[^a-z0-9-]/g, "");
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9_-]/g, "");
   return slug ? `${ERROR_DOCS_BASE_URL}#${slug}` : ERROR_DOCS_BASE_URL;
 }
 
