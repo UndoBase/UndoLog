@@ -20,25 +20,25 @@ Each exception instance provides:
 
 | Error Code | Python Class | Retryable | Runbook Anchor |
 | :--- | :--- | :--- | :--- |
-| `AUTHENTICATION_FAILED` | `AuthenticationError` | No | [#authentication-failed](#authentication-failed) |
-| `AWAITING_APPROVAL` | `AwaitingApprovalError` | No | [#awaiting-approval](#awaiting-approval) |
-| `COMPENSATION_FAILED` | `CompensationError` | Yes | [#compensation-failed](#compensation-failed) |
-| `CONFIGURATION_INVALID` | `ConfigurationError` | No | [#configuration-invalid](#configuration-invalid) |
-| `CONNECTION_FAILED` | `ConnectionError` | Yes | [#connection-failed](#connection-failed) |
-| `EFFECT_LOG_CONCURRENCY` | `EffectLogConcurrencyError` | Yes | [#effect-log-concurrency](#effect-log-concurrency) |
-| `EFFECT_LOG_FAILED` | `EffectLogError` | Yes | [#effect-log-failed](#effect-log-failed) |
-| `MISSING_SESSION` | `MissingSessionError` | No | [#missing-session](#missing-session) |
-| `NOT_FOUND` | `NotFoundError` | No | [#not-found](#not-found) |
-| `PERMISSION_DENIED` | `PermissionError` | No | [#permission-denied](#permission-denied) |
-| `RATE_LIMITED` | `RateLimitError` | Yes | [#rate-limited](#rate-limited) |
-| `SERIALIZATION_FAILED` | `SerializationError` | No | [#serialization-failed](#serialization-failed) |
-| `SERVER_ERROR` | `ServerError` | Yes | [#server-error](#server-error) |
+| `AUTHENTICATION_FAILED` | `AuthenticationError` | No | [#authentication_failed](#authentication_failed) |
+| `AWAITING_APPROVAL` | `AwaitingApprovalError` | No | [#awaiting_approval](#awaiting_approval) |
+| `COMPENSATION_FAILED` | `CompensationError` | Yes | [#compensation_failed](#compensation_failed) |
+| `CONFIGURATION_INVALID` | `ConfigurationError` | No | [#configuration_invalid](#configuration_invalid) |
+| `CONNECTION_FAILED` | `ConnectionError` | Yes | [#connection_failed](#connection_failed) |
+| `EFFECT_LOG_CONCURRENCY` | `EffectLogConcurrencyError` | Yes | [#effect_log_concurrency](#effect_log_concurrency) |
+| `EFFECT_LOG_FAILED` | `EffectLogError` | Yes | [#effect_log_failed](#effect_log_failed) |
+| `MISSING_SESSION` | `MissingSessionError` | No | [#missing_session](#missing_session) |
+| `NOT_FOUND` | `NotFoundError` | No | [#not_found](#not_found) |
+| `PERMISSION_DENIED` | `PermissionError` | No | [#permission_denied](#permission_denied) |
+| `RATE_LIMITED` | `RateLimitError` | Yes | [#rate_limited](#rate_limited) |
+| `SERIALIZATION_FAILED` | `SerializationError` | No | [#serialization_failed](#serialization_failed) |
+| `SERVER_ERROR` | `ServerError` | Yes | [#server_error](#server_error) |
 | `TIMEOUT` | `TimeoutError` | Yes | [#timeout](#timeout) |
-| `TOOL_NOT_REGISTERED` | `ToolNotRegisteredError` | No | [#tool-not-registered](#tool-not-registered) |
-| `TOOL_REGISTRATION_FAILED` | `ToolRegistrationError` | No | [#tool-registration-failed](#tool-registration-failed) |
-| `INVALID_STATE_TRANSITION` | `InvalidStateTransitionError` | No | [#invalid-state-transition](#invalid-state-transition) |
-| `APPROVAL_NOT_FOUND` | `ApprovalNotFoundError` | No | [#approval-not-found](#approval-not-found) |
-| `VALIDATION_FAILED` | `ValidationError` | No | [#validation-failed](#validation-failed) |
+| `TOOL_NOT_REGISTERED` | `ToolNotRegisteredError` | No | [#tool_not_registered](#tool_not_registered) |
+| `TOOL_REGISTRATION_FAILED` | `ToolRegistrationError` | No | [#tool_registration_failed](#tool_registration_failed) |
+| `INVALID_STATE_TRANSITION` | `InvalidStateTransitionError` | No | [#invalid_state_transition](#invalid_state_transition) |
+| `APPROVAL_NOT_FOUND` | `ApprovalNotFoundError` | No | [#approval_not_found](#approval_not_found) |
+| `VALIDATION_FAILED` | `ValidationError` | No | [#validation_failed](#validation_failed) |
 
 ---
 
@@ -79,7 +79,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### AUTHENTICATION_FAILED
 
 **Class:** `AuthenticationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#authentication-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#authentication_failed`
 **Description:** The API key or token supplied to the proxy is missing, expired, or invalid.
 
 #### Common Causes
@@ -110,7 +110,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### AWAITING_APPROVAL
 
 **Class:** `AwaitingApprovalError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#awaiting-approval`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#awaiting_approval`
 **Description:** An irreversible tool call was intercepted and requires human approval before proceeding.
 
 #### Common Causes
@@ -137,7 +137,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### COMPENSATION_FAILED
 
 **Class:** `CompensationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#compensation-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#compensation_failed`
 **Description:** A compensating action failed after exhausting configured retry attempts.
 
 #### Common Causes
@@ -157,7 +157,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### CONFIGURATION_INVALID
 
 **Class:** `ConfigurationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#configuration-invalid`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#configuration_invalid`
 **Description:** SDK or client configuration parameters are missing or invalid.
 
 #### Common Causes
@@ -176,7 +176,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### CONNECTION_FAILED
 
 **Class:** `ConnectionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#connection-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#connection_failed`
 **Description:** The Python SDK failed to establish an HTTP connection to the UndoLog proxy.
 
 #### Common Causes
@@ -198,7 +198,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### EFFECT_LOG_CONCURRENCY
 
 **Class:** `EffectLogConcurrencyError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#effect-log-concurrency`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#effect_log_concurrency`
 **Description:** A concurrent update to the effect journal caused an optimistic concurrency conflict.
 
 #### Common Causes
@@ -216,7 +216,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### EFFECT_LOG_FAILED
 
 **Class:** `EffectLogError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#effect-log-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#effect_log_failed`
 **Description:** The storage backend failed to persist or retrieve an effect journal entry.
 
 #### Common Causes
@@ -235,7 +235,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### MISSING_SESSION
 
 **Class:** `MissingSessionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#missing-session`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#missing_session`
 **Description:** An instrumented tool was invoked without an active session in scope.
 
 #### Common Causes
@@ -260,7 +260,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### NOT_FOUND
 
 **Class:** `NotFoundError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#not-found`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#not_found`
 **Description:** A requested resource (such as session, effect, or tool) was not found.
 
 #### Common Causes
@@ -279,7 +279,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### PERMISSION_DENIED
 
 **Class:** `PermissionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#permission-denied`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#permission_denied`
 **Description:** The authenticated principal lacks permission to perform the requested action.
 
 #### Common Causes
@@ -298,7 +298,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### RATE_LIMITED
 
 **Class:** `RateLimitError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#rate-limited`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#rate_limited`
 **Description:** The request exceeded proxy or engine rate limits (HTTP 429).
 
 #### Common Causes
@@ -317,7 +317,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### SERIALIZATION_FAILED
 
 **Class:** `SerializationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#serialization-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#serialization_failed`
 **Description:** Serialization or deserialization of an argument or return value failed.
 
 #### Common Causes
@@ -336,7 +336,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### SERVER_ERROR
 
 **Class:** `ServerError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#server-error`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#server_error`
 **Description:** The UndoLog proxy or upstream service encountered an internal 5xx error.
 
 #### Common Causes
@@ -355,7 +355,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### TIMEOUT
 
 **Class:** `TimeoutError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#timeout`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#timeout`
 **Description:** An operation exceeded its configured deadline.
 
 #### Common Causes
@@ -374,7 +374,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### TOOL_NOT_REGISTERED
 
 **Class:** `ToolNotRegisteredError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#tool-not-registered`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#tool_not_registered`
 **Description:** The tool is not registered in the UndoLog tool registry.
 
 #### Remediation Steps
@@ -387,7 +387,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### TOOL_REGISTRATION_FAILED
 
 **Class:** `ToolRegistrationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#tool-registration-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#tool_registration_failed`
 **Description:** Registration of a tool failed due to schema or naming constraints.
 
 #### Remediation Steps
@@ -400,7 +400,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### INVALID_STATE_TRANSITION
 
 **Class:** `InvalidStateTransitionError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#invalid-state-transition`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#invalid_state_transition`
 **Description:** The effect cannot transition from its current state to the target state.
 
 #### Remediation Steps
@@ -413,7 +413,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### APPROVAL_NOT_FOUND
 
 **Class:** `ApprovalNotFoundError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#approval-not-found`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#approval_not_found`
 **Description:** The requested approval ID was not found or has already expired.
 
 #### Remediation Steps
@@ -426,7 +426,7 @@ logger.error("Operation failed: %s", err.format_for_log())
 ### VALIDATION_FAILED
 
 **Class:** `ValidationError`
-**Runbook URL:** `https://undolog.dev/docs/troubleshooting/errors#validation-failed`
+**Runbook URL:** `https://undolog.undobase.com/docs/troubleshooting/python-error-codes#validation_failed`
 **Description:** Input parameters failed schema or constraint validation.
 
 #### Remediation Steps

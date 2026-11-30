@@ -1,0 +1,9 @@
+{
+  "label": "Design",
+  "order": 6,
+  "pages": [
+    { "slug": "index", "title": "Overview" },
+    { "slug": "multi-region-strategy", "title": "Multi-Region Strategy" },
+    { "slug": "state-machine-verification", "title": "State Machine Verification" }
+  ]
+}

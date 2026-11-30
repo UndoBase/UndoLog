@@ -96,7 +96,7 @@ AI-generated PRs follow the same standards. Additional rules:
 - No placeholder comments (`TODO`, `FIXME`). If something is not implemented, do not commit it.
 - The human who triggers the AI agent is responsible for the code.
 
-See [Part 7 of COMMIT_AND_PR_STANDARDS.md](COMMIT_AND_PR_STANDARDS.md#part-7--ai-agent-contribution-rules) for the full rules.
+See [Part 7 of COMMIT_AND_PR_STANDARDS.md](COMMIT_AND_PR_STANDARDS.md#part-7-ai-agent-contribution-rules) for the full rules.
 
 ## Releasing the TypeScript SDK
 

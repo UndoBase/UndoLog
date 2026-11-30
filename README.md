@@ -4,60 +4,94 @@
 
   <p>
     <a href="https://undolog.undobase.com">Website</a>
+    · <a href="https://undolog.undobase.com/docs">Docs</a>
     · <a href="https://github.com/UndoBase/UndoLog/issues">Issues</a>
   </p>
 </div>
 
 ## UndoLog
 
-AI agents send emails, create records, and transfer funds with no isolation, no rollback, and no authorization gate. A single hallucinated `DELETE` reaches production the same way a `SELECT` does. UndoLog fixes that.
+Saga-style rollback and approval gates for AI agent tool calls.
 
-Classify each tool call by reversibility. Log everything to a persistent effect journal. Pre-register compensations before execution. Gate irreversible operations behind human approval. Treat every tool call like a database transaction.
+AI agents send emails, create records, and move money. A typical agent loop treats those calls the same way it treats a read: there is no journal of what happened, no way back when a later step fails, and nothing that stops a destructive call before it runs.
 
-> No framework patches. No monkey-patching. The tool function never knows it is being managed.
+UndoLog adds that layer. You mark each tool with a tier, and UndoLog handles the rest:
 
-Designed for LangGraph, CrewAI, OpenAI Agents SDK, or a custom agent loop. The unopinionated safety layer your agent infrastructure is missing.
+| Tier | What UndoLog does | Example |
+|---|---|---|
+| `SAFE` | Runs the call directly. No journal entry. | Search a knowledge base |
+| `COMPENSABLE` | Journals the effect and registers its compensation before the call runs. Rolls it back if the session fails later. | Create a user, undone by `delete_user` |
+| `IRREVERSIBLE` | Journals the effect and holds the call until a person approves it. | Send a payout |
+
+Your tool functions stay plain functions. The SDKs wrap them; they do not patch the agent framework.
+
+```python
+@undolog_tool(
+    tier=ToolTier.COMPENSABLE,
+    compensation=CompensationDescriptor.new("delete_user", args={"soft": True}),
+)
+async def create_user(email: str, name: str) -> dict:
+    ...
+
+@undolog_tool(tier=ToolTier.IRREVERSIBLE)
+async def process_payout(user_id: str, amount: float) -> dict:
+    ...
+```
 
 ### Why UndoLog
 
-In April 2023, a Replit user asked an AI agent to "delete the test database." The agent complied. The production database was gone.
+An agent onboarding a customer runs three tools: `create_user`, `assign_permissions`, and `send_welcome_email`. If the email step fails, the user and the permissions already exist, and nothing in a typical agent loop cleans them up.
 
-In February 2024, a Google D: drive wipe incident affected over 200,000 users when a single agent action cascaded without checkpoints.
+UndoLog treats that run as one unit of work. Before each tool executes, its effect and its compensation are written to a durable journal. When a later step fails, the engine runs the registered compensations in reverse order: revoke the permissions, then delete the user. A step that cannot be undone, like a payout, waits for approval before it executes. Each call carries a signature of its arguments, so a retried step does not run twice. The [saga pattern explanation](docs/explanation/saga-pattern.md) covers ordering, crash recovery, and partial rollback.
 
-These are not stories about bad models. They are stories about missing infrastructure.
+### Framework support
+
+| Language | Package | Integrations |
+|---|---|---|
+| Python | [`undolog-sdk`](https://pypi.org/project/undolog-sdk/) | LangGraph, CrewAI, LlamaIndex, Semantic Kernel, or any async function |
+| TypeScript | [`@undolog/sdk`](https://www.npmjs.com/package/@undolog/sdk) | LangChain, Vercel AI SDK, Mastra, OpenAI tool calling, or any async function |
+
+Runnable example agents for each Python integration live in [`examples/`](examples/).
 
 ### Architecture
 
-UndoLog separates enforcement from orchestration across two processes backed by PostgreSQL. The Go proxy intercepts MCP and HTTP tool calls, enforcing rate limits, circuit breaking, and human approvals before execution. The Rust engine manages the persistent effect journal, validates BLAKE3 idempotency signatures, and drives compensation sagas on failure.
+UndoLog runs as two processes backed by PostgreSQL. The Go proxy receives MCP and HTTP tool calls and enforces rate limits, circuit breaking, and approval gates before anything executes. The Rust engine owns the effect journal, checks BLAKE3 idempotency signatures, and drives compensation sagas when a session fails. Compensations that keep failing move to a dead-letter queue, where an operator can retry or skip them. The proxy and engine talk over gRPC, optionally with TLS or mutual TLS.
 
 ## Get started
-
-For local development with zero infrastructure:
-
-```sh
-# Run the local development server (SQLite storage, zero external dependencies)
-undolog dev
-```
 
 Install the SDK for your language:
 
 ```sh
-# Python SDK
+# Python SDK (includes the undolog CLI)
 pip install undolog-sdk
 
 # TypeScript SDK
 npm install @undolog/sdk
 ```
 
-Walk through the [quickstart guide](docs/getting-started/quickstart.md) or the [installation guide](docs/getting-started/installation.md) to set up production services. Then annotate your tools and UndoLog handles the rest.
+Run the local development server. It keeps its journal in SQLite and needs no other services:
+
+```sh
+undolog dev --irreversible "process_payout"
+```
+
+The local server journals effects and enforces approval gates. It is single-process and not meant for production. Compensation sagas run in the full engine, which the [installation guide](docs/getting-started/installation.md) sets up with Docker Compose.
+
+Walk through the quickstart for [Python](docs/getting-started/quickstart.md) or [TypeScript](docs/getting-started/quickstart-typescript.md) to protect your first agent.
 
 ## Documentation
 
-The [full docs](docs/) follow the Diátaxis framework: tutorials, how-to guides, reference documentation, and explanation of the safety model. Start with the [quick start](docs/getting-started/quickstart.md) or dive straight into the [architecture decisions](docs/adr/).
+The [full docs](docs/) follow the Diátaxis framework: tutorials, how-to guides, reference documentation, and explanation of the safety model. Start with the [quickstart](docs/getting-started/quickstart.md), read the [safety model](docs/explanation/safety-model.md), or go straight to the [architecture decisions](docs/adr/).
 
 ## Project status
 
-UndoLog is in active development with a 0.x release series. The gRPC engine contract, effect journal schema, and core SDK APIs are stable, while plugin interfaces, proxy backpressure levers, and framework wrappers continue to evolve. Breaking changes are documented in the [changelog](CHANGELOG.md), and production deployments should pin minor versions until 1.0.
+UndoLog is in active development with a 0.x release series. Breaking changes are documented in the [changelog](CHANGELOG.md), and production deployments should pin minor versions until 1.0.
+
+| Area | Status |
+|---|---|
+| gRPC engine contract, effect journal schema, core SDK APIs | Stable |
+| Plugin interfaces, proxy backpressure settings, framework wrappers | Evolving |
+| Operator dashboard | In development, not part of a release yet |
 
 ## Contributing
 
@@ -65,4 +99,4 @@ Contributions are welcome. Read the [contributing guide](docs/contributing/CONTR
 
 ## Security
 
-If you discover a security vulnerability, email [security@undobase.com](mailto:security@undobase.com). For our vulnerability disclosure policy, response timeline, and supported versions, read [SECURITY.md](SECURITY.md). All reports are promptly addressed.
+If you discover a security vulnerability, email [security@undobase.com](mailto:security@undobase.com). For our vulnerability disclosure policy, response timeline, and supported versions, read [SECURITY.md](SECURITY.md).

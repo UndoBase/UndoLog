@@ -1,0 +1,9 @@
+{
+  "label": "Runbooks",
+  "order": 3,
+  "pages": [
+    { "slug": "index", "title": "Overview" },
+    { "slug": "failure-modes", "title": "Failure Modes" },
+    { "slug": "engine-saga", "title": "Engine and Saga Operations" }
+  ]
+}

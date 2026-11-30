@@ -11,8 +11,11 @@ This directory follows the [Diátaxis framework](https://diataxis.fr/) with four
 |---|---|---|
 | [Getting Started](getting-started/quickstart.md) | Tutorials | Start here to run UndoLog locally in under 10 minutes |
 | [Guides](guides/annotating-tools.md) | How-to guides | Practical steps for specific tasks |
+| [Troubleshooting](troubleshooting/README.md) | How-to guides | What each SDK error means and how to resolve it |
+| [Runbooks](runbooks/README.md) | How-to guides | Recovering from engine and proxy failures |
 | [Reference](reference/api/python-sdk.md) | Reference | Technical API and configuration details |
 | [Explanation](explanation/safety-model.md) | Explanation | Design rationale and background |
+| [Design](design/README.md) | Explanation | Design studies behind the architecture decisions |
 | [Architecture Decisions](adr/0001-rust-for-effect-engine.md) | Decisions | Record of architectural choices |
 | [Contributing](contributing/CONTRIBUTING.md) | Project guides | How to contribute to UndoLog |
 

@@ -4,7 +4,8 @@
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "installation", "title": "Installation" },
-    { "slug": "quickstart", "title": "Quickstart" },
+    { "slug": "quickstart", "title": "Quickstart (Python)" },
+    { "slug": "quickstart-typescript", "title": "Quickstart (TypeScript)" },
     { "slug": "concepts", "title": "Core Concepts" }
   ]
 }

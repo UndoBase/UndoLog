@@ -1,6 +1,6 @@
 {
   "label": "Reference",
-  "order": 2,
+  "order": 4,
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "tool-tiers", "title": "Tool Tiers" },
@@ -10,7 +10,11 @@
     { "slug": "configuration", "title": "Configuration" },
     { "slug": "database-schema", "title": "Database Schema" },
     { "slug": "slo", "title": "Service Level Objectives" },
+    { "slug": "database-comparison", "title": "Database Comparison" },
+    { "slug": "compatibility-matrix", "title": "Compatibility Matrix" },
+    { "slug": "deprecation-policy", "title": "Deprecation Policy" },
     { "slug": "api/python-sdk", "title": "Python SDK API" },
+    { "slug": "api/typescript-sdk", "title": "TypeScript SDK API" },
     { "slug": "api/go-proxy-rest", "title": "Go Proxy REST API" },
     { "slug": "api/rust-engine-grpc", "title": "Rust Engine gRPC API" }
   ]

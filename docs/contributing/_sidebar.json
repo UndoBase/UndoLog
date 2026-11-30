@@ -1,6 +1,6 @@
 {
   "label": "Contributing",
-  "order": 5,
+  "order": 8,
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "development-setup", "title": "Development Setup" },

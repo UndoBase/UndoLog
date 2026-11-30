@@ -1,6 +1,6 @@
 {
   "label": "Changelog",
-  "order": 6,
+  "order": 9,
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "release-notes-v0.1.0", "title": "v0.1.0 Release Notes" }

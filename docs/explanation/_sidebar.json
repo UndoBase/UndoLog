@@ -1,6 +1,6 @@
 {
   "label": "Explanation",
-  "order": 3,
+  "order": 5,
   "pages": [
     { "slug": "index", "title": "Overview" },
     { "slug": "safety-model", "title": "Safety Model" },
