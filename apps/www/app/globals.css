@@ -192,6 +192,12 @@ code, pre, kbd {
   list-style: none;
 }
 
+/* Center items as boxes: on the text baseline, an icon lifts its link */
+.navbar-links > li {
+  display: flex;
+  align-items: center;
+}
+
 .navbar-links a {
   color: var(--text-secondary);
   text-decoration: none;
@@ -1421,7 +1427,26 @@ code, pre, kbd {
   color: var(--purple-primary);
 }
 
-/* Language tabs above code panels */
+/* Language tabs: panels share one grid cell, so switching never shifts the page */
+.lang-tabs-panels {
+  display: grid;
+  /* Long code lines scroll instead of widening the column */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lang-tabs-panels > [role="tabpanel"] {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.lang-tabs-panels > [data-active="false"] {
+  visibility: hidden;
+}
+
+.lang-tabs-panels > [role="tabpanel"] > .mk-code {
+  height: 100%;
+}
+
 .lang-tabs-list {
   display: inline-flex;
   gap: 2px;

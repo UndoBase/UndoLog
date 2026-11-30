@@ -159,7 +159,17 @@ describe("built site", () => {
     }
     const panels = [...html.matchAll(/<div role="tabpanel"[^>]*>/g)].map((m) => m[0]);
     assert.ok(panels.length >= 4, `expected the hero and install tabs, found ${panels.length} panels`);
-    assert.ok(!panels[0].includes("hidden"), "first tab must be visible");
-    assert.ok(panels[1].includes("hidden"), "second tab must be hidden until selected");
+    assert.ok(panels[0].includes('data-active="true"'), "first tab must be visible");
+    assert.ok(panels[1].includes('data-active="false"'), "second tab must be hidden until selected");
+  });
+
+  it("stacks tab panels in one cell, so switching tabs never moves the page", () => {
+    const html = pages.get("/");
+    const groups = [...html.matchAll(/<div class="lang-tabs-panels">((?:(?!<div class="lang-tabs-list").)*)/gs)];
+    const stacked = groups.reduce((n, g) => n + (g[1].match(/role="tabpanel"/g) ?? []).length, 0);
+    const all = (html.match(/role="tabpanel"/g) ?? []).length;
+    assert.ok(groups.length >= 2, "expected the hero and install tab groups");
+    assert.equal(stacked, all);
+    assert.ok(!/role="tabpanel"[^>]*\shidden/.test(html), "panels must not use the hidden attribute");
   });
 });
