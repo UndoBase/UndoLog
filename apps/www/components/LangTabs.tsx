@@ -8,8 +8,8 @@ interface LangTab {
 }
 
 /**
- * LangTabs: switches between equivalent code samples. Every panel is
- * server-rendered, so the first one shows without JavaScript.
+ * LangTabs: switches between equivalent code samples. Panels are
+ * server-rendered and share one grid cell, so switching keeps the layout.
  */
 export default function LangTabs({ tabs }: { tabs: LangTab[] }) {
   const [active, setActive] = useState(0);
@@ -40,17 +40,19 @@ export default function LangTabs({ tabs }: { tabs: LangTab[] }) {
           </button>
         ))}
       </div>
-      {tabs.map((tab, i) => (
-        <div
-          key={tab.label}
-          role="tabpanel"
-          id={`${id}-panel-${i}`}
-          aria-labelledby={`${id}-tab-${i}`}
-          hidden={i !== active}
-        >
-          {tab.content}
-        </div>
-      ))}
+      <div className="lang-tabs-panels">
+        {tabs.map((tab, i) => (
+          <div
+            key={tab.label}
+            role="tabpanel"
+            id={`${id}-panel-${i}`}
+            aria-labelledby={`${id}-tab-${i}`}
+            data-active={i === active}
+          >
+            {tab.content}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

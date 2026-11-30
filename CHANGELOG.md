@@ -170,6 +170,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - SDK: fixed importing ``@undolog/sdk`` 0.1.2, which failed unless the
   optional ``@langchain/core`` peer dependency was installed.
 
+- Website: fixed the GitHub header link sitting higher than the other
+  links, and the page shifting when switching between the Python and
+  TypeScript code samples.
+
 ### Security
 
 - Security: upgraded minimatch to 11.0.1 in TypeScript SDK overrides,
