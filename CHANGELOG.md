@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.2.
 
+- SDK: bumped Python SDK (``undolog-sdk``) to 0.1.1.
+
 ### Fixed
 
 - Engine: synchronized standalone migration CLI with migration 0005 to
@@ -112,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   replays a committed call; it now returns the cached output, as the
   Python SDK does. ``UndoLogClient.commit`` sends the tool result so it
   can be replayed, and replayed effects expose ``cachedResult``.
+
+- SDK: fixed the troubleshooting link on every SDK error, which pointed
+  at a domain that does not resolve. ``docsUrl`` and ``runbook_url`` now
+  open the error code page of each SDK at the heading for the code.
 
 ### Security
 

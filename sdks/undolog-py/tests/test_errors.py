@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -310,7 +312,7 @@ class TestStructuredErrorTaxonomy:
         assert err.code == ErrorCodes.AUTHENTICATION_FAILED
         assert err.status_code == 401
         assert err.details["status_code"] == 401
-        assert "authentication-failed" in err.runbook_url
+        assert err.runbook_url.endswith("#authentication_failed")
 
     def test_awaiting_approval_error_attributes(self) -> None:
         err = AwaitingApprovalError(
@@ -326,7 +328,7 @@ class TestStructuredErrorTaxonomy:
         assert err.details["approval_id"] == "appr-123"
         assert err.details["tool_name"] == "delete_database"
         assert err.details["call_id"] == "call-456"
-        assert "awaiting-approval" in err.runbook_url
+        assert err.runbook_url.endswith("#awaiting_approval")
 
     def test_compensation_error_attributes(self) -> None:
         err = CompensationError(
@@ -339,7 +341,7 @@ class TestStructuredErrorTaxonomy:
         assert err.step_index == 3
         assert err.details["effect_id"] == "eff-99"
         assert err.details["step_index"] == 3
-        assert "compensation-failed" in err.runbook_url
+        assert err.runbook_url.endswith("#compensation_failed")
 
     def test_configuration_error_attributes(self) -> None:
         err = ConfigurationError(
@@ -349,7 +351,7 @@ class TestStructuredErrorTaxonomy:
         assert err.code == ErrorCodes.CONFIGURATION_INVALID
         assert err.setting == "UNDOLOG_API_URL"
         assert err.details["setting"] == "UNDOLOG_API_URL"
-        assert "configuration-invalid" in err.runbook_url
+        assert err.runbook_url.endswith("#configuration_invalid")
 
     def test_effect_log_concurrency_error_attributes(self) -> None:
         err = EffectLogConcurrencyError(
@@ -362,7 +364,7 @@ class TestStructuredErrorTaxonomy:
         assert err.step_index == 5
         assert err.details["session_id"] == "sess-100"
         assert err.details["step_index"] == 5
-        assert "effect-log-concurrency" in err.runbook_url
+        assert err.runbook_url.endswith("#effect_log_concurrency")
 
     def test_effect_log_error_attributes(self) -> None:
         err = EffectLogError(
@@ -375,12 +377,12 @@ class TestStructuredErrorTaxonomy:
         assert err.session_id == "sess-200"
         assert err.details["effect_id"] == "eff-200"
         assert err.details["session_id"] == "sess-200"
-        assert "effect-log-failed" in err.runbook_url
+        assert err.runbook_url.endswith("#effect_log_failed")
 
     def test_missing_session_error_attributes(self) -> None:
         err = MissingSessionError("no active session found")
         assert err.code == ErrorCodes.MISSING_SESSION
-        assert "missing-session" in err.runbook_url
+        assert err.runbook_url.endswith("#missing_session")
 
     def test_not_found_error_attributes(self) -> None:
         err = NotFoundError(
@@ -393,7 +395,7 @@ class TestStructuredErrorTaxonomy:
         assert err.resource_id == "sess-300"
         assert err.details["resource_type"] == "session"
         assert err.details["resource_id"] == "sess-300"
-        assert "not-found" in err.runbook_url
+        assert err.runbook_url.endswith("#not_found")
 
     def test_permission_error_attributes(self) -> None:
         err = PermissionError(
@@ -403,7 +405,7 @@ class TestStructuredErrorTaxonomy:
         assert err.code == ErrorCodes.PERMISSION_DENIED
         assert err.required_scope == "effects:write"
         assert err.details["required_scope"] == "effects:write"
-        assert "permission-denied" in err.runbook_url
+        assert err.runbook_url.endswith("#permission_denied")
 
     def test_rate_limit_error_attributes(self) -> None:
         err = RateLimitError(
@@ -419,7 +421,7 @@ class TestStructuredErrorTaxonomy:
         assert err.details["retry_after"] == 1.5
         assert err.details["limit"] == 100
         assert err.details["remaining"] == 0
-        assert "rate-limited" in err.runbook_url
+        assert err.runbook_url.endswith("#rate_limited")
 
     def test_serialization_error_attributes(self) -> None:
         err = SerializationError(
@@ -429,7 +431,7 @@ class TestStructuredErrorTaxonomy:
         assert err.code == ErrorCodes.SERIALIZATION_FAILED
         assert err.format == "json"
         assert err.details["format"] == "json"
-        assert "serialization-failed" in err.runbook_url
+        assert err.runbook_url.endswith("#serialization_failed")
 
     def test_server_error_attributes(self) -> None:
         err = ServerError(
@@ -442,7 +444,7 @@ class TestStructuredErrorTaxonomy:
         assert err.url == "http://localhost:8080/v1/effects"
         assert err.details["status_code"] == 503
         assert err.details["url"] == "http://localhost:8080/v1/effects"
-        assert "server-error" in err.runbook_url
+        assert err.runbook_url.endswith("#server_error")
 
     def test_timeout_error_attributes(self) -> None:
         err = TimeoutError(
@@ -494,7 +496,7 @@ class TestErrorLogging:
         formatted = err.format_for_log()
         assert "[AUTHENTICATION_FAILED] token expired" in formatted
         assert (
-            "(Runbook: https://undolog.dev/docs/troubleshooting/errors#authentication-failed)"
+            "(Runbook: https://undolog.undobase.com/docs/troubleshooting/python-error-codes#authentication_failed)"
             in formatted
         )
         assert "(Details: {'status_code': 401})" in formatted
@@ -511,7 +513,7 @@ class TestErrorLogging:
         record = caplog.records[0]
         assert "RATE_LIMITED" in record.message
         assert (
-            "https://undolog.dev/docs/troubleshooting/errors#rate-limited"
+            "https://undolog.undobase.com/docs/troubleshooting/python-error-codes#rate_limited"
             in record.message
         )
 
@@ -521,13 +523,52 @@ class TestRunbookUrls:
 
     def test_format_runbook_url_slugs(self) -> None:
         assert format_runbook_url("AUTHENTICATION_FAILED") == (
-            "https://undolog.dev/docs/troubleshooting/errors#authentication-failed"
+            "https://undolog.undobase.com/docs/troubleshooting/python-error-codes#authentication_failed"
         )
         assert format_runbook_url("EFFECT_LOG_CONCURRENCY") == (
-            "https://undolog.dev/docs/troubleshooting/errors#effect-log-concurrency"
+            "https://undolog.undobase.com/docs/troubleshooting/python-error-codes#effect_log_concurrency"
         )
         assert format_runbook_url("RATE_LIMITED") == (
-            "https://undolog.dev/docs/troubleshooting/errors#rate-limited"
+            "https://undolog.undobase.com/docs/troubleshooting/python-error-codes#rate_limited"
+        )
+
+    def test_format_runbook_url_slug_edge_cases(self) -> None:
+        assert format_runbook_url("") == ERROR_DOCS_BASE_URL
+        assert (
+            format_runbook_url("  CUSTOM_CODE  ")
+            == f"{ERROR_DOCS_BASE_URL}#custom_code"
+        )
+        assert format_runbook_url("error with spaces") == (
+            f"{ERROR_DOCS_BASE_URL}#error-with-spaces"
+        )
+        assert format_runbook_url("BAD!CODE?") == f"{ERROR_DOCS_BASE_URL}#badcode"
+        assert format_runbook_url("!!!") == ERROR_DOCS_BASE_URL
+
+    def test_every_error_code_links_to_a_heading_on_the_docs_page(self) -> None:
+        # "### AUTHENTICATION_FAILED" becomes the id "authentication_failed".
+        page = (
+            Path(__file__).resolve().parents[3]
+            / "docs"
+            / "troubleshooting"
+            / "python-error-codes.md"
+        ).read_text(encoding="utf-8")
+        heading_ids = {
+            match.lower() for match in re.findall(r"^#{2,4} ([A-Z_]+)\s*$", page, re.M)
+        }
+        codes = [
+            value
+            for name, value in vars(ErrorCodes).items()
+            if name.isupper() and isinstance(value, str)
+        ]
+        assert codes
+        for code in codes:
+            url = format_runbook_url(code)
+            assert url.startswith(f"{ERROR_DOCS_BASE_URL}#")
+            assert url.split("#", 1)[1] in heading_ids, f"no heading for {code}"
+
+    def test_base_url_points_at_the_published_page(self) -> None:
+        assert ERROR_DOCS_BASE_URL == (
+            "https://undolog.undobase.com/docs/troubleshooting/python-error-codes"
         )
 
 
