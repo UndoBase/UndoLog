@@ -15,8 +15,9 @@ calling. Each example uses the same three tools:
 | `create_ticket` | COMPENSABLE | Journaled with a `close_ticket` compensation before it runs |
 | `issue_refund` | IRREVERSIBLE | Journaled and held until a person approves it |
 
-The examples work with `@undolog/sdk` 0.1.1 and 0.1.2. Each one was compiled
-with `tsc --strict` and run against the local development server.
+The examples work with `@undolog/sdk` 0.1.1 and 0.1.3 or later. Each one was
+compiled with `tsc --strict` and run against the local development server.
+Avoid 0.1.2: importing it fails unless `@langchain/core` is installed.
 
 ## Prerequisites
 

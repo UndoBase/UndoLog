@@ -36,5 +36,11 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Build
+        run: npm run build
+
+      - name: Import the packed package without optional peers
+        run: tests/packaging/import-without-peers.sh
+
       - name: Publish to npm with provenance
         run: npm publish --provenance

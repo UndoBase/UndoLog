@@ -105,6 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Website: added icons and landing page descriptions for the
   Troubleshooting, Runbooks, and Design docs sections.
 
+- SDK: added a check, run in CI and before every npm release, that
+  installs the packed TypeScript SDK without its optional peer
+  dependencies and imports it.
+
 ### Changed
 
 - SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.1.
@@ -119,10 +123,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Website: redesigned the home page, added a How it works walkthrough, a
   light theme, Python and TypeScript code tabs, and a styled 404 page.
 
+- SDK: bumped TypeScript SDK (``@undolog/sdk``) to 0.1.3.
+
 ### Removed
 
 - Website: removed the ``lucide-react`` and ``prism-react-renderer``
   dependencies, which the redesigned pages no longer use.
+
+- SDK: removed the framework integrations from the ``@undolog/sdk`` root
+  export. Import them from ``@undolog/sdk/vercel-ai-sdk``,
+  ``@undolog/sdk/langchain``, and ``@undolog/sdk/mastra``, as in 0.1.1.
 
 ### Fixed
 
@@ -156,6 +166,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Website: fixed docs heading anchors and code highlighting that the HTML
   sanitizer stripped, and links to repository files, including
   non-markdown files inside ``docs/``, that pointed at missing pages.
+
+- SDK: fixed importing ``@undolog/sdk`` 0.1.2, which failed unless the
+  optional ``@langchain/core`` peer dependency was installed.
 
 ### Security
 

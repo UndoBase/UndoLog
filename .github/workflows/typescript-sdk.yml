@@ -67,6 +67,9 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Import the packed package without optional peers
+        run: tests/packaging/import-without-peers.sh
+
       - name: Generate canonical JSON and BLAKE3 fixtures from Python
         run: |
           python << 'PYEOF'
