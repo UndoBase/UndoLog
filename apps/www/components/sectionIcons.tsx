@@ -32,11 +32,34 @@ export const sectionIcons: Record<string, React.ReactNode> = {
       <path d="M5.5 11L8.5 11" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </SectionIcon>
   ),
+  troubleshooting: (
+    <SectionIcon>
+      <path d="M8 1.8L14.5 13.5H1.5L8 1.8Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8 6.5V9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+    </SectionIcon>
+  ),
+  runbooks: (
+    <SectionIcon>
+      <rect x="2.5" y="2.5" width="11" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5.5 1.5V3.5M10.5 1.5V3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M5.5 7.5L7 9L10.5 5.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.5 12H10.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </SectionIcon>
+  ),
   explanation: (
     <SectionIcon>
       <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.3" />
       <path d="M8 6V9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
       <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+    </SectionIcon>
+  ),
+  design: (
+    <SectionIcon>
+      <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="9.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M4 6.5V12H9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12 9.5V4H6.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
     </SectionIcon>
   ),
   adr: (

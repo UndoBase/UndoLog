@@ -11,6 +11,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeSlug from "rehype-slug";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypePrettyCode, { type Options } from "rehype-pretty-code";
+import { undologLightTheme, undologTheme } from "./theme";
 
 const DOCS_ROOT = path.resolve(process.cwd(), "../../docs");
 
@@ -45,41 +46,9 @@ interface SidebarConfig {
 let cachedSidebar: SidebarConfig | null = null;
 let cachedSlugs: { slug: string; title: string }[] | null = null;
 
-const undologTheme = {
-  name: "undolog",
-  type: "dark" as const,
-  colors: {
-    "editor.background": "#1D1C2E",
-    "editor.foreground": "#e2e0f0",
-  },
-  tokenColors: [
-    { scope: "keyword", settings: { foreground: "#7F77DD" } },
-    { scope: "keyword.control", settings: { foreground: "#7F77DD" } },
-    { scope: "storage.type", settings: { foreground: "#7F77DD" } },
-    { scope: "storage.modifier", settings: { foreground: "#7F77DD" } },
-    { scope: "string", settings: { foreground: "#4ADE80" } },
-    { scope: "string.quoted", settings: { foreground: "#4ADE80" } },
-    { scope: "string.regexp", settings: { foreground: "#F59E0B" } },
-    { scope: "comment", settings: { foreground: "#6b7280", fontStyle: "italic" } },
-    { scope: "entity.name.function", settings: { foreground: "#e2e0f0" } },
-    { scope: "support.function", settings: { foreground: "#6CB6FF" } },
-    { scope: "support.type", settings: { foreground: "#7F77DD" } },
-    { scope: "constant.numeric", settings: { foreground: "#F59E0B" } },
-    { scope: "constant.language", settings: { foreground: "#8b87a0" } },
-    { scope: "constant.builtin", settings: { foreground: "#8b87a0" } },
-    { scope: "invalid", settings: { foreground: "#F07178" } },
-    { scope: "invalid.deprecated", settings: { foreground: "#F07178" } },
-    { scope: "entity.other.attribute-name", settings: { foreground: "#6CB6FF" } },
-    { scope: "variable.other.constant", settings: { foreground: "#8b87a0" } },
-    { scope: "punctuation", settings: { foreground: "#8b87a0" } },
-    { scope: "punctuation.definition.tag", settings: { foreground: "#7F77DD" } },
-    { scope: "meta.tag", settings: { foreground: "#7F77DD" } },
-  ],
-};
-
 const prettyCodeOptions = {
-  theme: undologTheme as any,
-  keepBackground: true,
+  theme: { dark: undologTheme as any, light: undologLightTheme as any },
+  keepBackground: false,
 } satisfies Options;
 
 function readSidebarConfig(): SidebarConfig {
@@ -124,7 +93,9 @@ export function getSidebar(): SidebarSection[] {
   }));
 }
 
-function findAndParseDoc(slug: string): { content: string; data: Record<string, unknown> } | null {
+function findAndParseDoc(
+  slug: string,
+): { content: string; data: Record<string, unknown>; dir: string } | null {
   const possiblePaths = [
     path.join(DOCS_ROOT, `${slug}.md`),
     path.join(DOCS_ROOT, `${slug}/README.md`),
@@ -140,7 +111,9 @@ function findAndParseDoc(slug: string): { content: string; data: Record<string, 
             (yaml.load(str, { schema: yaml.DEFAULT_SCHEMA }) as Record<string, unknown>) || {},
         },
       });
-      return { content: parsed.content, data: parsed.data };
+      // Directory of the file relative to the repository root, e.g. "docs/reference/api".
+      const dir = path.posix.join("docs", path.relative(DOCS_ROOT, path.dirname(p)).split(path.sep).join("/"));
+      return { content: parsed.content, data: parsed.data, dir };
     }
   }
   return null;
@@ -164,24 +137,21 @@ export async function getDocPage(slug: string): Promise<DocPage | null> {
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkRehype)
+    // Sanitize before the plugins below: afterwards it would prefix heading
+    // ids with "user-content-" and strip the styles that carry code colors.
+    .use(rehypeSanitize, defaultSchema)
     .use(rehypeSlug)
     .use(rehypeAutolinkHeadings, { behavior: "wrap" })
     .use(rehypePrettyCode, prettyCodeOptions)
-    .use(rehypeSanitize, defaultSchema)
     .use(rehypeStringify);
 
   const file = await processor.process(parsed.content);
   let contentHtml = String(file);
 
-  // Strip .md from internal links so /docs/installation.md becomes /docs/installation.
-  contentHtml = contentHtml.replace(/href="([^"]*)\.md(#.*)?"/g, 'href="$1$2"');
-
-  // Make relative links absolute by prepending the section path.
-  // Without this, /docs/guides resolves href="annotating-tools" to /docs/annotating-tools.
-  contentHtml = contentHtml.replace(
-    /href="(?!(?:https?:\/)?\/|#|mailto:)([^"]+)"/g,
-    (match, href) => `href="/docs/${section}/${href}"`,
-  );
+  contentHtml = contentHtml.replace(/href="([^"]+)"/g, (match, href: string) => {
+    const resolved = resolveDocHref(href, parsed.dir);
+    return resolved === href ? match : `href="${resolved}"`;
+  });
 
   const headingRegex = /<h([2-3])\s+id="([^"]+)"[^>]*>(.*?)<\/h[2-3]>/g;
   const headings: DocHeading[] = [];
@@ -207,6 +177,36 @@ export async function getDocPage(slug: string): Promise<DocPage | null> {
     next: currentIndex < allPages.length - 1 ? allPages[currentIndex + 1] : null,
     prev: currentIndex > 0 ? allPages[currentIndex - 1] : null,
   };
+}
+
+const REPO_URL = "https://github.com/UndoBase/UndoLog";
+
+/**
+ * Resolve a relative link written for GitHub. Markdown pages and folders in
+ * docs/ become site pages; any other file links to GitHub.
+ */
+function resolveDocHref(href: string, docDir: string): string {
+  if (/^(?:[a-z]+:|\/\/|#|\/)/i.test(href)) return href;
+
+  const hashIndex = href.indexOf("#");
+  const target = hashIndex === -1 ? href : href.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? "" : href.slice(hashIndex);
+
+  const repoPath = path.posix.normalize(`${docDir}/${target}`);
+  const lastSegment = repoPath.replace(/\/$/, "").split("/").pop() ?? "";
+  const isSitePage =
+    repoPath.startsWith("docs/") && (lastSegment.endsWith(".md") || !lastSegment.includes("."));
+
+  if (!isSitePage) {
+    const kind = target.endsWith("/") ? "tree" : "blob";
+    return `${REPO_URL}/${kind}/main/${repoPath.replace(/\/$/, "")}${hash}`;
+  }
+
+  const page = repoPath
+    .replace(/\.md$/, "")
+    .replace(/\/(README|index)$/, "")
+    .replace(/\/$/, "");
+  return `/${page}${hash}`;
 }
 
 export async function getAllDocSlugs(): Promise<string[]> {
