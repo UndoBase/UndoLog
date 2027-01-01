@@ -5,90 +5,73 @@
 
 #![cfg(all(test, feature = "pg"))]
 
-use std::sync::Arc;
-use uuid::Uuid;
+mod common;
 
 use serde_json::json;
-use undolog_engine::{EffectEngine, EngineConfig, InterceptOutcome, TierRegistry};
-use undolog_store::{ApprovalStore, EffectStore, SessionStore};
+use sqlx::PgPool;
+use undolog_engine::{EffectEngine, EngineConfig, InterceptOutcome};
 use undolog_types::{
     effect::{ToolCall, ToolResult},
-    ids::{OrgId, SessionId, ToolId},
+    ids::{EffectId, OrgId, SessionId, ToolId},
     tier::{CompensationDescriptor, ToolTier},
 };
 
 // ── Test helpers ───────────────────────────────────────────────────────────
 
-/// Helper: get database URL from environment or skip test.
-fn get_database_url() -> String {
-    std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string())
-}
-
-/// Helper: create or reset engine for a test.
-async fn setup_engine() -> EffectEngine {
-    let db_url = get_database_url();
-    let pool = sqlx::PgPool::connect(&db_url).await.expect("Failed to connect to test database");
-
-    let effect_store = EffectStore::new(pool.clone());
-    let session_store = SessionStore::new(pool.clone());
-    let approval_store = ApprovalStore::new(pool);
-
-    let registry = Arc::new(tokio::sync::RwLock::new(TierRegistry::new()));
-
-    EffectEngine::new(
-        effect_store,
-        session_store,
-        approval_store,
-        registry,
-        EngineConfig::default(),
-    )
-}
-
-/// Helper: create a test session in the database.
-async fn create_test_session(org_id: &OrgId, session_id: &SessionId) {
-    let db_url = get_database_url();
-    let pool =
-        sqlx::PgPool::connect(&db_url).await.expect("Failed to connect for session creation");
-
-    sqlx::query(
-        r#"
-        INSERT INTO undolog_sessions (
-            session_id, org_id, project_id, external_run_id, agent_name,
-            state, tool_calls_total, compensations_total, approvals_pending,
-            started_at, metadata
-        )
-        VALUES ($1, $2, $3, $4, $5, 'active'::undolog_session_state, 0, 0, 0, now(), '{}')
-        ON CONFLICT DO NOTHING
-        "#,
-    )
-    .bind(*session_id.as_uuid())
-    .bind(*org_id.as_uuid())
-    .bind(None::<Uuid>)
-    .bind(None::<String>)
-    .bind(None::<String>)
-    .execute(&pool)
-    .await
-    .expect("Failed to insert test session");
-}
-
-/// Helper: create a test tool call.
-fn create_tool_call(
+/// One organization, one session, and an engine with a tool in every tier.
+struct Fixture {
+    pool: PgPool,
+    engine: EffectEngine,
     org_id: OrgId,
     session_id: SessionId,
-    tool_name: &str,
-    tier: ToolTier,
-) -> ToolCall {
-    ToolCall {
-        org_id,
-        session_id,
-        tool_id: Some(ToolId::new()),
-        tool_name: tool_name.to_string(),
-        tool_version: "1.0.0".to_string(),
-        tier,
-        step_index: 1,
-        args: json!({"key": "value"}),
-        intercepted_at: chrono::Utc::now(),
+}
+
+async fn setup() -> Fixture {
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
+    let compensation = CompensationDescriptor::new("cancel_payment", json!({"amount": 100}));
+    let tools = [
+        ("read_web", ToolTier::Safe),
+        ("charge_card", ToolTier::Compensable { compensation }),
+        (
+            "delete_database",
+            ToolTier::Irreversible { reason: "Permanently deletes all data".to_string() },
+        ),
+    ];
+    let engine = common::engine_with_tools(&pool, &org_id, &tools, EngineConfig::default()).await;
+    Fixture { pool, engine, org_id, session_id }
+}
+
+impl Fixture {
+    fn call(&self, tool_name: &str) -> ToolCall {
+        ToolCall {
+            org_id: self.org_id,
+            session_id: self.session_id,
+            tool_id: Some(ToolId::new()),
+            tool_name: tool_name.to_string(),
+            tool_version: "1.0.0".to_string(),
+            tier: ToolTier::Safe,
+            step_index: 1,
+            args: json!({"key": "value"}),
+            intercepted_at: chrono::Utc::now(),
+        }
+    }
+
+    async fn execute(&self, tool_name: &str) -> EffectId {
+        match self.engine.intercept(self.call(tool_name)).await.expect("intercept failed") {
+            InterceptOutcome::Execute { effect_id } => effect_id,
+            other => panic!("expected Execute, got {other:?}"),
+        }
+    }
+}
+
+fn tool_result() -> ToolResult {
+    ToolResult {
+        success: true,
+        output: json!({"transaction_id": "tx_12345"}),
+        error: None,
+        duration_ms: 150,
     }
 }
 
@@ -97,210 +80,119 @@ fn create_tool_call(
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn intercept_safe_bypasses_log() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+    let fx = setup().await;
 
-    create_test_session(&org_id, &session_id).await;
+    fx.execute("read_web").await;
 
-    let call = create_tool_call(org_id, session_id, "read_web", ToolTier::Safe);
-
-    let outcome = engine.intercept(call).await.expect("intercept failed");
-
-    // Safe tier should return Execute without logging.
-    match outcome {
-        InterceptOutcome::Execute { effect_id } => {
-            // We can't easily verify it wasn't logged without querying the DB,
-            // but for Safe tools the effect_id is just a placeholder.
-            println!("Safe tier: effect_id = {}", effect_id);
-        }
-        _ => panic!("Expected Execute outcome for Safe tier"),
-    }
+    assert_eq!(common::effect_state(&fx.pool, &fx.session_id).await, None);
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn intercept_compensable_inserts_effect_and_undo_entry() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+    let fx = setup().await;
 
-    create_test_session(&org_id, &session_id).await;
+    let effect_id = fx.execute("charge_card").await;
 
-    let compensation = CompensationDescriptor::new("cancel_payment", json!({"amount": 100}));
-    let call =
-        create_tool_call(org_id, session_id, "charge_card", ToolTier::Compensable { compensation });
-
-    let outcome = engine.intercept(call.clone()).await.expect("intercept failed");
-
-    match outcome {
-        InterceptOutcome::Execute { effect_id } => {
-            println!("Compensable: effect_id = {}", effect_id);
-            // Verify effect exists in database with Pending state.
-            // This would require direct DB query; skipped for brevity.
-        }
-        _ => panic!("Expected Execute outcome for Compensable tier"),
-    }
+    let state = common::effect_state(&fx.pool, &fx.session_id).await;
+    assert_eq!(state.as_deref(), Some("executing"));
+    let undo: (String, String) = sqlx::query_as(
+        "SELECT compensation_fn, state FROM undolog_undo_stack WHERE effect_id = $1",
+    )
+    .bind(*effect_id.as_uuid())
+    .fetch_one(&fx.pool)
+    .await
+    .expect("undo entry");
+    assert_eq!(undo, ("cancel_payment".to_string(), "pending".to_string()));
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
-async fn duplicate_signature_returns_replay() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+async fn duplicate_of_a_committed_call_replays_its_result() {
+    let fx = setup().await;
+    let first = fx.execute("charge_card").await;
+    fx.engine.commit(&fx.org_id, &first, tool_result()).await.expect("commit failed");
 
-    create_test_session(&org_id, &session_id).await;
-
-    let compensation = CompensationDescriptor::new("cancel_payment", json!({"amount": 100}));
-    let call =
-        create_tool_call(org_id, session_id, "charge_card", ToolTier::Compensable { compensation });
-
-    // First intercept should succeed.
-    let outcome1 = engine.intercept(call.clone()).await.expect("first intercept failed");
-    let effect_id1 = match outcome1 {
-        InterceptOutcome::Execute { effect_id } => effect_id,
-        _ => panic!("Expected Execute on first call"),
-    };
-
-    // Second intercept with same signature should return Replay.
-    let outcome2 = engine.intercept(call).await.expect("second intercept failed");
-
-    match outcome2 {
+    match fx.engine.intercept(fx.call("charge_card")).await.expect("second intercept failed") {
         InterceptOutcome::Replay { effect_id, result } => {
-            assert_eq!(effect_id, effect_id1, "Expected same effect_id on replay");
-            println!("Replay detected: effect_id = {}, result = {:?}", effect_id, result);
+            assert_eq!(effect_id, first);
+            assert_eq!(result.expect("cached result").output, tool_result().output);
         }
-        _ => panic!("Expected Replay outcome on duplicate"),
+        other => panic!("expected Replay, got {other:?}"),
     }
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn irreversible_creates_approval_request_and_suspends_session() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+    let fx = setup().await;
 
-    create_test_session(&org_id, &session_id).await;
+    let outcome = fx.engine.intercept(fx.call("delete_database")).await.expect("intercept failed");
 
-    let call = create_tool_call(
-        org_id,
-        session_id,
-        "delete_database",
-        ToolTier::Irreversible { reason: "Permanently deletes all data".to_string() },
-    );
-
-    let outcome = engine.intercept(call).await.expect("intercept failed");
-
-    match outcome {
-        InterceptOutcome::AwaitingApproval { effect_id, approval_request_id } => {
-            println!(
-                "Irreversible: effect_id = {}, approval_request_id = {}",
-                effect_id, approval_request_id
-            );
-            // Session should now be in AwaitingApproval state (would need DB query to verify).
-        }
-        _ => panic!("Expected AwaitingApproval outcome for Irreversible tier"),
-    }
+    assert!(matches!(outcome, InterceptOutcome::AwaitingApproval { .. }), "got {outcome:?}");
+    let state = common::effect_state(&fx.pool, &fx.session_id).await;
+    assert_eq!(state.as_deref(), Some("pending"));
+    assert_eq!(common::session_state(&fx.pool, &fx.session_id).await, "awaiting_approval");
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn commit_updates_state_and_caches_result() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+    let fx = setup().await;
+    let effect_id = fx.execute("charge_card").await;
 
-    create_test_session(&org_id, &session_id).await;
+    fx.engine.commit(&fx.org_id, &effect_id, tool_result()).await.expect("commit failed");
 
-    let compensation = CompensationDescriptor::new("cancel_payment", json!({"amount": 100}));
-    let call =
-        create_tool_call(org_id, session_id, "charge_card", ToolTier::Compensable { compensation });
-
-    let outcome = engine.intercept(call.clone()).await.expect("intercept failed");
-
-    let effect_id = match outcome {
-        InterceptOutcome::Execute { effect_id } => effect_id,
-        _ => panic!("Expected Execute"),
-    };
-
-    // Mark as executing.
-    engine.set_executing(&org_id, &effect_id).await.expect("set_executing failed");
-
-    // Commit with result.
-    let result = ToolResult {
-        success: true,
-        output: json!({"transaction_id": "tx_12345"}),
-        error: None,
-        duration_ms: 150,
-    };
-
-    engine.commit(&org_id, &effect_id, result).await.expect("commit failed");
-
-    println!("Committed effect: {}", effect_id);
-    // Verify effect state is Committed in DB (would need DB query).
+    let (state, output): (String, serde_json::Value) = sqlx::query_as(
+        "SELECT state::text, result_snapshot -> 'output' FROM undolog_effect_log \
+         WHERE effect_id = $1",
+    )
+    .bind(*effect_id.as_uuid())
+    .fetch_one(&fx.pool)
+    .await
+    .expect("effect row");
+    assert_eq!(state, "committed");
+    assert_eq!(output, tool_result().output);
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn fail_records_error_and_marks_pending() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
+    let fx = setup().await;
+    let effect_id = fx.execute("charge_card").await;
 
-    create_test_session(&org_id, &session_id).await;
+    fx.engine.fail(&fx.org_id, &effect_id, "Network timeout").await.expect("fail failed");
 
-    let compensation = CompensationDescriptor::new("cancel_payment", json!({"amount": 100}));
-    let call =
-        create_tool_call(org_id, session_id, "charge_card", ToolTier::Compensable { compensation });
-
-    let outcome = engine.intercept(call).await.expect("intercept failed");
-
-    let effect_id = match outcome {
-        InterceptOutcome::Execute { effect_id } => effect_id,
-        _ => panic!("Expected Execute"),
-    };
-
-    // Mark as executing.
-    engine.set_executing(&org_id, &effect_id).await.expect("set_executing failed");
-
-    // Fail the effect.
-    engine.fail(&org_id, &effect_id, "Network timeout").await.expect("fail failed");
-
-    println!("Failed effect: {}", effect_id);
-    // Verify effect state is Pending (reverted) and error is cached.
+    let (state, error): (String, String) = sqlx::query_as(
+        "SELECT state::text, result_snapshot ->> 'error' FROM undolog_effect_log \
+         WHERE effect_id = $1",
+    )
+    .bind(*effect_id.as_uuid())
+    .fetch_one(&fx.pool)
+    .await
+    .expect("effect row");
+    assert_eq!(state, "pending");
+    assert_eq!(error, "Network timeout");
 }
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn approval_workflow() {
-    let engine = setup_engine().await;
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
-
-    create_test_session(&org_id, &session_id).await;
-
-    let call = create_tool_call(
-        org_id,
-        session_id,
-        "delete_database",
-        ToolTier::Irreversible { reason: "Permanently deletes all data".to_string() },
-    );
-
-    let outcome = engine.intercept(call).await.expect("intercept failed");
-
-    let approval_request_id = match outcome {
-        InterceptOutcome::AwaitingApproval { approval_request_id, .. } => approval_request_id,
-        _ => panic!("Expected AwaitingApproval"),
+    let fx = setup().await;
+    let outcome = fx.engine.intercept(fx.call("delete_database")).await.expect("intercept failed");
+    let InterceptOutcome::AwaitingApproval { approval_request_id, .. } = outcome else {
+        panic!("expected AwaitingApproval, got {outcome:?}");
     };
 
-    // Approve the request.
-    engine
-        .approve(&org_id, &approval_request_id, "admin_user", Some(json!({"confirmed": true})))
+    let approved = fx
+        .engine
+        .approve(&fx.org_id, &approval_request_id, "admin_user", Some(json!({"confirmed": true})))
         .await
         .expect("approve failed");
 
-    println!("Approval granted: {}", approval_request_id);
-    // Session should be back to Active state.
+    assert_eq!(approved.tool_name, "delete_database");
+    assert_eq!(approved.args, json!({"confirmed": true}));
+    let state = common::effect_state(&fx.pool, &fx.session_id).await;
+    assert_eq!(state.as_deref(), Some("approved"));
+    assert_eq!(common::session_state(&fx.pool, &fx.session_id).await, "active");
 }

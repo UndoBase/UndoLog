@@ -5,10 +5,14 @@
 
 #![cfg(test)]
 
+#[cfg(feature = "pg")]
+mod common;
+
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+#[cfg(feature = "pg")]
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -188,12 +192,11 @@ async fn test_admin_state_is_clone() {
 
 // ── Integration Tests ──────────────────────────────────────────────────────
 
+#[cfg(feature = "pg")]
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn test_list_dead_letters_integration() {
-    let db_url = std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string());
-    let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+    let pool = common::pool().await;
     let store = undolog_store::DeadLetterStore::new(pool);
     let state = AdminState::new(store);
     let app = undolog_engine::admin::router(state);
@@ -216,21 +219,21 @@ async fn test_list_dead_letters_integration() {
     assert_eq!(list.count, 0);
 }
 
+#[cfg(feature = "pg")]
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn test_retry_dead_letter_integration() {
-    let db_url = std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string());
-    let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+    let pool = common::pool().await;
     let store = undolog_store::DeadLetterStore::new(pool);
     let state = AdminState::new(store);
     let app = undolog_engine::admin::router(state);
 
     let id = uuid::Uuid::new_v4();
+    let org_id = uuid::Uuid::new_v4();
     let response = app
         .oneshot(
             Request::builder()
-                .uri(format!("/admin/dead-letters/{id}/retry"))
+                .uri(format!("/admin/dead-letters/{id}/retry?org_id={org_id}"))
                 .method("POST")
                 .body(Body::empty())
                 .unwrap(),
@@ -242,21 +245,21 @@ async fn test_retry_dead_letter_integration() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
+#[cfg(feature = "pg")]
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn test_skip_dead_letter_integration() {
-    let db_url = std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string());
-    let pool = sqlx::PgPool::connect(&db_url).await.unwrap();
+    let pool = common::pool().await;
     let store = undolog_store::DeadLetterStore::new(pool);
     let state = AdminState::new(store);
     let app = undolog_engine::admin::router(state);
 
     let id = uuid::Uuid::new_v4();
+    let org_id = uuid::Uuid::new_v4();
     let response = app
         .oneshot(
             Request::builder()
-                .uri(format!("/admin/dead-letters/{id}/skip"))
+                .uri(format!("/admin/dead-letters/{id}/skip?org_id={org_id}"))
                 .method("POST")
                 .body(Body::empty())
                 .unwrap(),

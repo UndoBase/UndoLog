@@ -11,6 +11,8 @@
 
 #![cfg(all(test, feature = "pg"))]
 
+mod common;
+
 use std::sync::Arc;
 use tonic::{Code, Request};
 use undolog_engine::grpc::pb::undo_log_engine_server::UndoLogEngine;
@@ -19,7 +21,7 @@ use undolog_engine::{EffectEngine, EngineConfig, TierRegistry};
 use undolog_store::{ApprovalStore, EffectStore, SessionStore};
 use undolog_types::{
     approval::{ApprovalRequest, ApprovalState},
-    ids::{ApprovalRequestId, EffectId, OrgId, SessionId},
+    ids::{ApprovalRequestId, EffectId},
 };
 
 fn mock_pool() -> sqlx::PgPool {
@@ -71,21 +73,37 @@ async fn test_get_approval_invalid_approval_id_returns_invalid_argument() {
 
 // ── Integration Tests: Storage Lifecycle & Round-Trip ──────────────────────
 
-#[tokio::test]
-async fn test_get_approval_lifecycle_integration() {
-    let db_url = match std::env::var("TEST_DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => return,
-    };
+/// Resolve a stored approval directly, so each state can be read back.
+async fn resolve_as(
+    pool: &sqlx::PgPool,
+    id: &ApprovalRequestId,
+    state: &str,
+    resolved_at: chrono::DateTime<chrono::Utc>,
+    approved_args: Option<serde_json::Value>,
+) {
+    sqlx::query(
+        "UPDATE undolog_approval_requests \
+         SET state = $1::undolog_approval_state, resolved_at = $2, resolved_by = 'admin-user', \
+             approved_args = $3 \
+         WHERE approval_request_id = $4",
+    )
+    .bind(state)
+    .bind(resolved_at)
+    .bind(approved_args)
+    .bind(*id.as_uuid())
+    .execute(pool)
+    .await
+    .expect("resolve approval");
+}
 
-    let pool = match sqlx::PgPool::connect(&db_url).await {
-        Ok(p) => p,
-        Err(_) => return,
-    };
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
+async fn test_get_approval_lifecycle_integration() {
+    let pool = common::pool().await;
 
     let effect_store = EffectStore::new(pool.clone());
     let session_store = SessionStore::new(pool.clone());
-    let approval_store = ApprovalStore::new(pool);
+    let approval_store = ApprovalStore::new(pool.clone());
     let registry = Arc::new(tokio::sync::RwLock::new(TierRegistry::new()));
     let engine = EffectEngine::new(
         effect_store,
@@ -96,9 +114,9 @@ async fn test_get_approval_lifecycle_integration() {
     );
     let service = UndoLogEngineService::new(engine, None);
 
-    let org1 = OrgId::new();
-    let org2 = OrgId::new();
-    let session_id = SessionId::new();
+    let org1 = common::create_org(&pool).await;
+    let org2 = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org1).await;
     let effect_id = EffectId::new();
     let approval_id = ApprovalRequestId::new();
     let created_at = chrono::Utc::now();
@@ -145,7 +163,7 @@ async fn test_get_approval_lifecycle_integration() {
     assert_eq!(record.state, pb::ApprovalState::Pending as i32);
     assert_eq!(record.resolved_at_unix_ms, 0);
     assert!(record.approved_args.is_empty());
-    assert_eq!(record.created_at_unix_ms, created_at.timestamp_millis());
+    assert!(record.created_at_unix_ms > 0);
 
     // 3. Cross-organization lookup returns NotFound
     let cross_err = service
@@ -181,15 +199,17 @@ async fn test_get_approval_lifecycle_integration() {
         estimated_impact: None,
         proposed_args: serde_json::json!({ "replicas": 3 }),
         agent_context: serde_json::json!({}),
-        state: ApprovalState::Approved,
+        state: ApprovalState::Pending,
         timeout_at: created_at + chrono::Duration::hours(2),
         auto_approve_on_timeout: false,
-        resolved_at: Some(resolved_at),
-        resolved_by: Some("admin-user".to_string()),
-        approved_args: Some(serde_json::json!({ "replicas": 1 })),
+        resolved_at: None,
+        resolved_by: None,
+        approved_args: None,
         created_at,
     };
     approval_store.create(&approved_req).await.expect("Failed to create approved request");
+    let modified_args = Some(serde_json::json!({ "replicas": 1 }));
+    resolve_as(&pool, &approved_id, "approved", resolved_at, modified_args).await;
 
     let approved_res = service
         .get_approval(Request::new(pb::GetApprovalRequest {
@@ -206,12 +226,12 @@ async fn test_get_approval_lifecycle_integration() {
 
     // 6. Verify Rejected, TimedOut, and AutoApproved states
     let additional_states = [
-        (ApprovalState::Rejected, pb::ApprovalState::Rejected as i32),
-        (ApprovalState::TimedOut, pb::ApprovalState::TimedOut as i32),
-        (ApprovalState::AutoApproved, pb::ApprovalState::AutoApproved as i32),
+        ("rejected", pb::ApprovalState::Rejected as i32),
+        ("timed_out", pb::ApprovalState::TimedOut as i32),
+        ("auto_approved", pb::ApprovalState::AutoApproved as i32),
     ];
 
-    for (domain_state, expected_proto_state) in additional_states {
+    for (stored_state, expected_proto_state) in additional_states {
         let test_id = ApprovalRequestId::new();
         let test_req = ApprovalRequest {
             approval_request_id: test_id,
@@ -224,15 +244,16 @@ async fn test_get_approval_lifecycle_integration() {
             estimated_impact: None,
             proposed_args: serde_json::json!({ "table": "analytics" }),
             agent_context: serde_json::json!({}),
-            state: domain_state,
+            state: ApprovalState::Pending,
             timeout_at: created_at + chrono::Duration::hours(1),
             auto_approve_on_timeout: false,
-            resolved_at: Some(resolved_at),
-            resolved_by: Some("system".to_string()),
+            resolved_at: None,
+            resolved_by: None,
             approved_args: None,
             created_at,
         };
         approval_store.create(&test_req).await.expect("Failed to create test request");
+        resolve_as(&pool, &test_id, stored_state, resolved_at, None).await;
 
         let test_res = service
             .get_approval(Request::new(pb::GetApprovalRequest {

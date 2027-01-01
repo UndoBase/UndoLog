@@ -7,23 +7,18 @@
 
 #![cfg(all(test, feature = "pg"))]
 
+mod common;
+
 use std::sync::Arc;
 
-use undolog_engine::{
-    CircuitBreaker, ConcurrencyLimiter, EffectEngine, EngineConfig, TierRegistry,
-};
-use undolog_store::{ApprovalStore, EffectStore, SessionStore};
+use undolog_engine::{CircuitBreaker, ConcurrencyLimiter, EngineConfig};
 use undolog_types::{
     config::RateLimitConfig,
     effect::ToolCall,
+    errors::UndoLogError,
     ids::{OrgId, SessionId, ToolId},
     tier::{CompensationDescriptor, ToolTier},
 };
-
-fn test_database_url() -> String {
-    std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string())
-}
 
 fn compensable_call(org_id: OrgId, session_id: SessionId) -> ToolCall {
     let compensation = CompensationDescriptor::new("compensate_test", serde_json::json!({}));
@@ -43,7 +38,6 @@ fn compensable_call(org_id: OrgId, session_id: SessionId) -> ToolCall {
 // ── Circuit breaker integration ─────────────────────────────────────────────
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL"]
 async fn circuit_breaker_opens_after_consecutive_errors() {
     let cb = Arc::new(CircuitBreaker::new(3, std::time::Duration::from_secs(60)));
 
@@ -57,7 +51,6 @@ async fn circuit_breaker_opens_after_consecutive_errors() {
 }
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL"]
 async fn circuit_breaker_closes_after_success() {
     let cb = Arc::new(CircuitBreaker::new(3, std::time::Duration::from_millis(50)));
 
@@ -71,7 +64,6 @@ async fn circuit_breaker_closes_after_success() {
 }
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL"]
 async fn circuit_breaker_half_open_recovery() {
     let cb = Arc::new(CircuitBreaker::new(1, std::time::Duration::from_millis(50)));
 
@@ -92,7 +84,6 @@ async fn circuit_breaker_half_open_recovery() {
 // ── Concurrency limiter integration ─────────────────────────────────────────
 
 #[tokio::test]
-#[ignore = "requires TEST_DATABASE_URL"]
 async fn concurrency_limit_rejects_when_exhausted() {
     let limiter = ConcurrencyLimiter::new(2);
 
@@ -113,21 +104,17 @@ async fn concurrency_limit_rejects_when_exhausted() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn burst_load_graceful_rejection() {
-    let pool = sqlx::PgPool::connect(&test_database_url()).await.expect("connect");
-
-    let effect_store = EffectStore::new(pool.clone());
-    let session_store = SessionStore::new(pool.clone());
-    let approval_store = ApprovalStore::new(pool);
-    let registry = Arc::new(tokio::sync::RwLock::new(TierRegistry::new()));
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
 
     let config = EngineConfig {
         rate_limit_config: RateLimitConfig::new(100, 60, 5),
         ..EngineConfig::default()
     };
 
-    let engine = EffectEngine::new(effect_store, session_store, approval_store, registry, config);
-
-    let org_id = OrgId::new();
+    let compensation = CompensationDescriptor::new("compensate_test", serde_json::json!({}));
+    let tools = [("test_tool", ToolTier::Compensable { compensation })];
+    let engine = common::engine_with_tools(&pool, &org_id, &tools, config).await;
 
     // Fire 10 concurrent intercepts. With max_concurrency=5, some should be rejected.
     let mut handles = Vec::new();
@@ -138,16 +125,13 @@ async fn burst_load_graceful_rejection() {
     }
 
     let mut ok_count = 0u32;
-    let mut err_count = 0u32;
     for handle in handles {
         match handle.await.expect("task panicked") {
             Ok(_) => ok_count += 1,
-            Err(_) => err_count += 1,
+            Err(UndoLogError::ConcurrencyLimitReached(_)) => {}
+            Err(other) => panic!("only the concurrency limit may reject a call, got: {other}"),
         }
     }
 
-    // At least some should succeed, some may be rejected.
-    assert!(ok_count > 0, "at least one request should succeed");
-    // All errors should be circuit breaker or concurrency limit, not panics.
-    assert_eq!(ok_count + err_count, 10);
+    assert!(ok_count >= 5, "the limit admits at least 5 calls, got {ok_count}");
 }

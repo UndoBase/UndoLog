@@ -139,6 +139,50 @@ jobs:
         if: needs.changes.outputs.rust_docs == 'true'
         run: make doc-rust
 
+  # The engine's exactly-once and approval guarantees live in SQL, so these
+  # tests need a real PostgreSQL with the repository migrations applied.
+  rust-db-test:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: undolog_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 2s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/undolog_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-key: db-test
+
+      - name: Apply migrations
+        run: |
+          for file in migrations/*.sql; do
+            psql "$TEST_DATABASE_URL" --quiet --set ON_ERROR_STOP=1 --file "$file"
+          done
+
+      - name: Test
+        run: make test-rust-db
+
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -438,7 +482,7 @@ jobs:
   # when a change cannot reach them, so this job always runs and fails if
   # any selected job failed or was cancelled.
   check:
-    needs: [changes, rust, rust-test, go, python, www, examples, infra, docs, cross-language-fuzz]
+    needs: [changes, rust, rust-test, rust-db-test, go, python, www, examples, infra, docs, cross-language-fuzz]
     if: always()
     permissions:
       contents: read
