@@ -20,7 +20,7 @@ use undolog_store::sqlite::{ApprovalStore, EffectStore, SessionStore};
 use undolog_store::{ApprovalStore, EffectStore, SessionStore};
 use undolog_types::{
     approval::{ApprovalAction, ApprovalRequest, ApprovalState},
-    effect::{ToolCall, ToolResult},
+    effect::{EffectRecord, EffectState, ToolCall, ToolResult},
     errors::UndoLogError,
     ids::{ApprovalRequestId, EffectId, OrgId, SessionId},
     tier::ToolTier,
@@ -155,7 +155,7 @@ impl EffectEngine {
     /// This is the hot path - called for every tool invocation. It must be:
     /// - **Fast**: O(1) tier lookup via `TierRegistry`.
     /// - **Deterministic**: Same inputs always produce the same outcome.
-    /// - **Idempotent**: Duplicate signatures return `Replay`, not duplicates.
+    /// - **Idempotent**: A duplicate signature never creates a second effect.
     /// - **Crash-safe**: Advisory lock + exactly-once DB semantics prevent races.
     #[instrument(skip(self, call), fields(
         org_id = %call.org_id,
@@ -174,6 +174,9 @@ impl EffectEngine {
         // Record outcome for circuit breaker tracking.
         match &result {
             Ok(_) => self.circuit_breaker.record_success().await,
+            // Answering a duplicate proves the engine works. Counting it as a
+            // failure would let one client's retries block every organization.
+            Err(e) if e.is_duplicate_call() => self.circuit_breaker.record_success().await,
             Err(_) => self.circuit_breaker.record_failure().await,
         }
 
@@ -219,19 +222,7 @@ impl EffectEngine {
         // Check for replay: has this call already been intercepted?
         let found = self.effect_store.find_by_signature(&call.org_id, &signature).await?;
         if let Some(existing) = found {
-            // Increment replay counter.
-            self.effect_store.mark_replayed(&call.org_id, &existing.effect_id).await?;
-
-            debug!(
-                effect_id = %existing.effect_id,
-                replay_count = existing.replay_count + 1,
-                "Replay detected - returning cached result"
-            );
-
-            return Ok(InterceptOutcome::Replay {
-                effect_id: existing.effect_id,
-                result: existing.result_snapshot,
-            });
+            return self.answer_duplicate(&call, existing).await;
         }
 
         // Resolve the tool's tier from registry.
@@ -267,10 +258,7 @@ impl EffectEngine {
                     if let Some(existing) =
                         self.effect_store.find_by_signature(&call.org_id, &signature).await?
                     {
-                        return Ok(InterceptOutcome::Replay {
-                            effect_id: existing.effect_id,
-                            result: existing.result_snapshot,
-                        });
+                        return self.answer_duplicate(&call, existing).await;
                     }
                 }
 
@@ -299,35 +287,12 @@ impl EffectEngine {
                     if let Some(existing) =
                         self.effect_store.find_by_signature(&call.org_id, &signature).await?
                     {
-                        return Ok(InterceptOutcome::Replay {
-                            effect_id: existing.effect_id,
-                            result: existing.result_snapshot,
-                        });
+                        return self.answer_duplicate(&call, existing).await;
                     }
                 }
 
-                // Create approval request with context.
-                let approval_request_id = ApprovalRequestId::new();
-                let now = chrono::Utc::now();
-                let approval_req = ApprovalRequest {
-                    approval_request_id,
-                    org_id: call.org_id,
-                    session_id: call.session_id,
-                    effect_id,
-                    tool_name: call.tool_name.clone(),
-                    irreversibility_reason: reason.clone(),
-                    risk_tags: vec![],
-                    estimated_impact: None,
-                    proposed_args: call.args.clone(),
-                    agent_context: serde_json::json!({}),
-                    state: ApprovalState::Pending,
-                    created_at: now,
-                    timeout_at: now + chrono::Duration::seconds(self.config.approval_timeout_secs),
-                    auto_approve_on_timeout: self.config.auto_approve_on_timeout,
-                    resolved_at: None,
-                    resolved_by: None,
-                    approved_args: None,
-                };
+                let approval_req = self.new_approval_request(&call, effect_id, reason);
+                let approval_request_id = approval_req.approval_request_id;
 
                 // Persist approval request.
                 self.approval_store.create(&approval_req).await?;
@@ -352,6 +317,113 @@ impl EffectEngine {
                 Ok(InterceptOutcome::AwaitingApproval { effect_id, approval_request_id })
             }
         }
+    }
+
+    /// Answer a call whose signature is already in the effect log.
+    ///
+    /// Only a committed effect has a result to replay. Every other state needs
+    /// its own answer: reporting success for a call that is still waiting,
+    /// running, or failed would tell the agent that work happened when it did not.
+    async fn answer_duplicate(
+        &self,
+        call: &ToolCall,
+        existing: EffectRecord,
+    ) -> Result<InterceptOutcome, UndoLogError> {
+        let effect_id = existing.effect_id;
+        match existing.state {
+            // Earlier versions marked replayed effects as `Replayed`.
+            EffectState::Committed | EffectState::Replayed
+                if existing.result_snapshot.is_some() =>
+            {
+                self.effect_store.mark_replayed(&call.org_id, &effect_id).await?;
+                debug!(
+                    effect_id = %effect_id,
+                    replay_count = existing.replay_count + 1,
+                    "Replay detected - returning cached result"
+                );
+                Ok(InterceptOutcome::Replay { effect_id, result: existing.result_snapshot })
+            }
+
+            EffectState::Pending if matches!(existing.tier, ToolTier::Irreversible { .. }) => {
+                self.resume_approval(call, &existing).await
+            }
+
+            // The undo entry from the first attempt is still registered, so a
+            // failed call can run again under the same effect.
+            EffectState::Pending
+                if self.effect_store.restart_failed(&call.org_id, &effect_id).await? =>
+            {
+                info!(effect_id = %effect_id, "Retrying a failed effect");
+                Ok(InterceptOutcome::Execute { effect_id })
+            }
+
+            EffectState::Pending | EffectState::Executing | EffectState::Approved => {
+                Err(UndoLogError::EffectInProgress { effect_id: effect_id.to_string() })
+            }
+
+            state => Err(UndoLogError::EffectNotReplayable {
+                effect_id: effect_id.to_string(),
+                state: state.to_string(),
+            }),
+        }
+    }
+
+    /// Answer a duplicate of an irreversible call that has not run yet.
+    ///
+    /// Returns the open approval request while there is one. A resolved request
+    /// on a pending effect means it timed out or its approved execution failed.
+    /// Neither allows another execution, so the retry asks a person again.
+    async fn resume_approval(
+        &self,
+        call: &ToolCall,
+        existing: &EffectRecord,
+    ) -> Result<InterceptOutcome, UndoLogError> {
+        let effect_id = existing.effect_id;
+        let in_progress = || UndoLogError::EffectInProgress { effect_id: effect_id.to_string() };
+
+        // The effect exists briefly before its approval request is linked.
+        let current_id = existing.approval_request_id.ok_or_else(in_progress)?;
+        let current =
+            self.approval_store.get(&call.org_id, &current_id).await?.ok_or_else(|| {
+                UndoLogError::ApprovalNotFound { approval_id: current_id.to_string() }
+            })?;
+
+        if current.state == ApprovalState::Pending {
+            return Ok(InterceptOutcome::AwaitingApproval {
+                effect_id,
+                approval_request_id: current_id,
+            });
+        }
+
+        let request = self.new_approval_request(call, effect_id, &current.irreversibility_reason);
+        let approval_request_id = request.approval_request_id;
+
+        let mut tx = self.approval_store.begin().await?;
+        let replaced = self
+            .effect_store
+            .replace_approval_request_id(
+                &mut tx,
+                &call.org_id,
+                &effect_id,
+                &current_id,
+                &approval_request_id,
+            )
+            .await?;
+        if !replaced {
+            return Err(in_progress());
+        }
+        self.approval_store.create_with_conn(&mut tx, &request).await?;
+        tx.commit().await?;
+
+        self.session_store.set_awaiting_approval(&call.org_id, &call.session_id).await?;
+        self.cache.invalidate(&call.org_id, &call.session_id).await;
+
+        info!(
+            effect_id = %effect_id,
+            approval_request_id = %approval_request_id,
+            "Irreversible effect retried; requesting a new approval"
+        );
+        Ok(InterceptOutcome::AwaitingApproval { effect_id, approval_request_id })
     }
 
     /// Mark an effect as executing (called just before invoking the tool).
@@ -540,6 +612,35 @@ impl EffectEngine {
     }
 
     // ── Private helpers ────────────────────────────────────────────────────
+
+    /// Build a pending approval request for an irreversible call.
+    fn new_approval_request(
+        &self,
+        call: &ToolCall,
+        effect_id: EffectId,
+        reason: &str,
+    ) -> ApprovalRequest {
+        let now = chrono::Utc::now();
+        ApprovalRequest {
+            approval_request_id: ApprovalRequestId::new(),
+            org_id: call.org_id,
+            session_id: call.session_id,
+            effect_id,
+            tool_name: call.tool_name.clone(),
+            irreversibility_reason: reason.to_string(),
+            risk_tags: vec![],
+            estimated_impact: None,
+            proposed_args: call.args.clone(),
+            agent_context: serde_json::json!({}),
+            state: ApprovalState::Pending,
+            created_at: now,
+            timeout_at: now + chrono::Duration::seconds(self.config.approval_timeout_secs),
+            auto_approve_on_timeout: self.config.auto_approve_on_timeout,
+            resolved_at: None,
+            resolved_by: None,
+            approved_args: None,
+        }
+    }
 
     /// Resolve the tool's tier from the registry.
     ///

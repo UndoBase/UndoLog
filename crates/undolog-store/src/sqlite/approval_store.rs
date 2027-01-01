@@ -32,6 +32,17 @@ impl ApprovalStore {
     /// Persist a new approval request (state = `pending`).
     #[instrument(skip(self, req), fields(org_id = %req.org_id, tool_name = %req.tool_name))]
     pub async fn create(&self, req: &ApprovalRequest) -> UndoLogResult<()> {
+        let mut conn = self.pool.acquire().await?;
+        self.create_with_conn(&mut conn, req).await
+    }
+
+    /// Persist a new approval request on the caller's connection, so it can
+    /// share a transaction with the effect it belongs to.
+    pub async fn create_with_conn(
+        &self,
+        conn: &mut SqliteConnection,
+        req: &ApprovalRequest,
+    ) -> UndoLogResult<()> {
         let risk_tags = serde_json::to_string(&req.risk_tags).unwrap_or_else(|_| "[]".into());
         let proposed_args =
             serde_json::to_string(&req.proposed_args).unwrap_or_else(|_| "{}".into());
@@ -63,7 +74,7 @@ impl ApprovalStore {
         .bind(agent_context)
         .bind(timeout_at)
         .bind(auto_approve)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?;
 
         Ok(())

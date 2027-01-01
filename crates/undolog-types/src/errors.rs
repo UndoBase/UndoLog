@@ -20,6 +20,14 @@ pub enum UndoLogError {
     #[error("Cannot commit effect '{effect_id}': not in 'executing' state")]
     NotExecuting { effect_id: String },
 
+    /// A duplicate call arrived before the original finished.
+    #[error("Effect '{effect_id}' is still in progress; retry once it finishes")]
+    EffectInProgress { effect_id: String },
+
+    /// A duplicate call matches an effect that ended without a result to replay.
+    #[error("Effect '{effect_id}' ended in state '{state}' and cannot run again")]
+    EffectNotReplayable { effect_id: String, state: String },
+
     // ── Saga ──────────────────────────────────────────────────────────────
     #[error("Compensation '{fn_name}' failed after {retries} retries: {reason}")]
     CompensationFailed { fn_name: String, retries: u8, reason: String },
@@ -63,6 +71,17 @@ pub enum UndoLogError {
     // ── Generic ───────────────────────────────────────────────────────────
     #[error("Internal error: {0}")]
     Internal(String),
+}
+
+impl UndoLogError {
+    /// Returns `true` if the error answers a duplicate call rather than
+    /// reporting an engine fault, so it must not count against engine health.
+    pub fn is_duplicate_call(&self) -> bool {
+        matches!(
+            self,
+            UndoLogError::EffectInProgress { .. } | UndoLogError::EffectNotReplayable { .. }
+        )
+    }
 }
 
 /// Convenience alias used throughout every UndoLog crate.

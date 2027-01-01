@@ -252,7 +252,7 @@ impl EffectStore {
         effect_id: &EffectId,
         reason: &str,
     ) -> UndoLogResult<()> {
-        let error_json = serde_json::json!({ "error": reason });
+        let error_json = serde_json::to_value(ToolResult::failure(reason))?;
 
         let rows = sqlx::query(
             r#"UPDATE undolog_effect_log
@@ -343,13 +343,14 @@ impl EffectStore {
     }
 
     /// Increment the replay counter and update last_replayed_at.
+    ///
+    /// The state stays as it is: a replay only reads the effect.
     #[instrument(skip(self), fields(org_id = %org_id, effect_id = %effect_id))]
     pub async fn mark_replayed(&self, org_id: &OrgId, effect_id: &EffectId) -> UndoLogResult<()> {
         sqlx::query(
             r#"UPDATE undolog_effect_log
              SET replay_count = replay_count + 1,
-                 last_replayed_at = datetime('now'),
-                 state = 'replayed'
+                 last_replayed_at = datetime('now')
              WHERE effect_id = $1 AND org_id = $2"#,
         )
         .bind(effect_id.to_string())
@@ -357,6 +358,59 @@ impl EffectStore {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Transition a failed effect from pending back to executing.
+    ///
+    /// Returns `false` if the effect has no recorded failure or another caller
+    /// restarted it first, so exactly one of several concurrent retries runs.
+    #[instrument(skip(self), fields(org_id = %org_id, effect_id = %effect_id))]
+    pub async fn restart_failed(
+        &self,
+        org_id: &OrgId,
+        effect_id: &EffectId,
+    ) -> UndoLogResult<bool> {
+        let rows = sqlx::query(
+            r#"UPDATE undolog_effect_log
+             SET state = 'executing', result_snapshot = NULL
+             WHERE effect_id = $1 AND org_id = $2
+               AND state = 'pending' AND result_snapshot IS NOT NULL"#,
+        )
+        .bind(effect_id.to_string())
+        .bind(org_id.to_string())
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        Ok(rows > 0)
+    }
+
+    /// Point a pending effect at a new approval request.
+    ///
+    /// Returns `false` if the effect no longer links to `current`, which means
+    /// another caller already replaced the request.
+    #[instrument(skip(self, conn), fields(org_id = %org_id, effect_id = %effect_id))]
+    pub async fn replace_approval_request_id(
+        &self,
+        conn: &mut SqliteConnection,
+        org_id: &OrgId,
+        effect_id: &EffectId,
+        current: &ApprovalRequestId,
+        replacement: &ApprovalRequestId,
+    ) -> UndoLogResult<bool> {
+        let rows = sqlx::query(
+            r#"UPDATE undolog_effect_log
+             SET approval_request_id = $1
+             WHERE effect_id = $2 AND org_id = $3
+               AND approval_request_id = $4 AND state = 'pending'"#,
+        )
+        .bind(replacement.to_string())
+        .bind(effect_id.to_string())
+        .bind(org_id.to_string())
+        .bind(current.to_string())
+        .execute(conn)
+        .await?
+        .rows_affected();
+        Ok(rows > 0)
     }
 
     /// Link an approval request to an effect log entry.
@@ -620,8 +674,9 @@ fn map_effect_row(row: sqlx::sqlite::SqliteRow) -> UndoLogResult<EffectRecord> {
         args_snapshot,
         result_snapshot: result,
         state,
-        compensation_args: serde_json::from_str(&row.try_get::<String, _>("compensation_args")?)
-            .ok(),
+        compensation_args: row
+            .try_get::<Option<String>, _>("compensation_args")?
+            .and_then(|s| serde_json::from_str(&s).ok()),
         executed_at: parse_timestamp(&row.try_get::<String, _>("executed_at")?),
         committed_at: row
             .try_get::<Option<String>, _>("committed_at")?

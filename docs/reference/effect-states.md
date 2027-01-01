@@ -159,7 +159,7 @@ Terminal state for `Irreversible` tier tools when the human rejects the action. 
 | Terminal | Yes |
 | Description | Result served from cache (exactly-once replay path). |
 
-Terminal state. Set when the engine detects a duplicate `call_signature` and returns the cached result instead of executing. The `replay_count` and `last_replayed_at` fields are updated.
+Terminal state written by earlier versions. The engine no longer sets it: a replay only reads the effect, so a `Committed` effect stays `Committed` while `replay_count` and `last_replayed_at` are updated. Existing `replayed` rows that carry a result still replay.
 
 ---
 
@@ -170,13 +170,28 @@ Terminal state. Set when the engine detects a duplicate `call_signature` and ret
 | `Pending` | `Executing` | Intercept → Execute | New tool call routed for execution. |
 | `Pending` | `Approved` | Human approves via dashboard | Irreversible tool approved, awaiting proxy to resume. |
 | `Pending` | `Rejected` | Human rejects via dashboard | Irreversible tool rejected, session halted. |
-| `Pending` | `Replayed` | Intercept → Replay | Duplicate call signature detected, cached result returned. |
+| `Pending` | `Executing` | Intercept retry after Fail RPC | Failed Compensable call runs again under the same effect. |
 | `Executing` | `Committed` | Commit RPC | Tool executed successfully. |
 | `Executing` | `Pending` | Fail RPC | Tool execution failed. Effect is reset to retry. |
 | `Executing` | `Compensating` | Saga orchestrator on session failure | LIFO undo of a Compensable effect. |
 | `Approved` | `Executing` | Proxy resumes tool call | Irreversible tool starts execution after approval. |
 | `Compensating` | `Compensated` | Compensation succeeds | Undo completed successfully. |
 | `Compensating` | `CompensationFailed` | Compensation exhausted retries | Permanent compensation failure. |
+
+---
+
+## Duplicate Calls
+
+A call whose `call_signature` is already in the effect log never creates a second effect. The answer depends on the state of the recorded effect:
+
+| Recorded effect | Answer |
+|-----------------|--------|
+| `Committed` | `Replay` with the cached result. |
+| `Pending`, waiting for approval | `AwaitingApproval` with the same approval request. |
+| `Pending`, approval timed out or approved execution failed | `AwaitingApproval` with a new approval request. An approval covers one execution. |
+| `Pending`, failed Compensable call | `Execute` under the same effect. One of several concurrent retries runs. |
+| `Executing` or `Approved` | `RESOURCE_EXHAUSTED`. The proxy answers 503 with a `Retry-After` header. |
+| `Rejected`, `Compensating`, `Compensated`, or `CompensationFailed` | `FAILED_PRECONDITION`. The call cannot run again. |
 
 ---
 

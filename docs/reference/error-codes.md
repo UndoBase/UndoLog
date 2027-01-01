@@ -59,6 +59,36 @@ Errors produced by the UndoLog runtime across all crates. The `UndoLogError` enu
 
 ---
 
+### `EffectInProgress`
+
+| Property | Value |
+|----------|-------|
+| Variant | `UndoLogError::EffectInProgress { effect_id }` |
+| Message | `Effect '{effect_id}' is still in progress; retry once it finishes` |
+
+**When raised:** Intercept receives a call that matches an effect which is still executing, or an approved effect that has not finished.
+
+**Example scenario:** An agent times out while the tool is running and sends the same call again.
+
+**How to handle:** Wait and retry. The gRPC status is `RESOURCE_EXHAUSTED`, which the proxy returns as `503` with a `Retry-After` header. The retry replays the result once the original call commits.
+
+---
+
+### `EffectNotReplayable`
+
+| Property | Value |
+|----------|-------|
+| Variant | `UndoLogError::EffectNotReplayable { effect_id, state }` |
+| Message | `Effect '{effect_id}' ended in state '{state}' and cannot run again` |
+
+**When raised:** Intercept receives a call that matches a rejected, compensating, or compensated effect, or one whose compensation failed.
+
+**Example scenario:** An agent repeats a payout after a person rejected it.
+
+**How to handle:** Do not retry the call. Start a new session if the action should be considered again. The gRPC status is `FAILED_PRECONDITION`.
+
+---
+
 ### `NotExecuting`
 
 | Property | Value |
