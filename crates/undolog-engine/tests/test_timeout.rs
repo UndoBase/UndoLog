@@ -5,6 +5,8 @@
 
 #![cfg(all(test, feature = "pg"))]
 
+mod common;
+
 use undolog_engine::EngineConfig;
 use undolog_store::ApprovalStore;
 use undolog_types::{
@@ -13,63 +15,6 @@ use undolog_types::{
 };
 
 // ── Test helpers ───────────────────────────────────────────────────────────
-
-/// Return database URL from environment, or skip the test entirely.
-fn require_database_url() -> String {
-    match std::env::var("TEST_DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            eprintln!("TEST_DATABASE_URL not set, skipping integration test");
-            std::process::exit(0);
-        }
-    }
-}
-
-/// Shared pool for all tests in this module (created once, reused).
-static TEST_POOL: std::sync::OnceLock<sqlx::PgPool> = std::sync::OnceLock::new();
-
-fn pool() -> &'static sqlx::PgPool {
-    TEST_POOL.get_or_init(|| {
-        let url = require_database_url();
-        sqlx::PgPool::connect_lazy(&url).expect("Failed to create lazy pool for tests")
-    })
-}
-
-/// Helper: create a fresh ApprovalStore using the shared pool.
-fn setup_approval_store() -> ApprovalStore {
-    ApprovalStore::new(pool().clone())
-}
-
-/// Helper: create a test org in the database.
-async fn create_test_org(org_id: &OrgId) {
-    sqlx::query(
-        r#"
-        INSERT INTO undolog_orgs (org_id, slug, name, created_at)
-        VALUES ($1, 'test-org', 'Test Organisation', now())
-        ON CONFLICT (org_id) DO NOTHING
-        "#,
-    )
-    .bind(*org_id.as_uuid())
-    .execute(pool())
-    .await
-    .expect("Failed to create test org");
-}
-
-/// Helper: create a test session in the database.
-async fn create_test_session(org_id: &OrgId, session_id: &SessionId) {
-    sqlx::query(
-        r#"
-        INSERT INTO undolog_sessions (session_id, org_id, workflow_id, state, created_at)
-        VALUES ($1, $2, 'test-workflow', 'active', now())
-        ON CONFLICT (session_id) DO NOTHING
-        "#,
-    )
-    .bind(*session_id.as_uuid())
-    .bind(*org_id.as_uuid())
-    .execute(pool())
-    .await
-    .expect("Failed to create test session");
-}
 
 /// Helper: create a pending approval request that has already timed out.
 async fn create_timed_out_approval(
@@ -153,13 +98,12 @@ fn test_engine_config_approval_timeout_config() {
 // ── Integration tests: timeout processing ──────────────────────────────────
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_approval_expires_after_configurable_duration() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let approval_id = create_timed_out_approval(&store, &org_id, &session_id, false).await;
 
@@ -173,13 +117,12 @@ async fn test_approval_expires_after_configurable_duration() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_auto_approve_policy_transitions_to_auto_approved() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let approval_id = create_timed_out_approval(&store, &org_id, &session_id, true).await;
 
@@ -193,13 +136,12 @@ async fn test_auto_approve_policy_transitions_to_auto_approved() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_no_auto_approve_transitions_to_timed_out() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let approval_id = create_timed_out_approval(&store, &org_id, &session_id, false).await;
 
@@ -211,13 +153,12 @@ async fn test_no_auto_approve_transitions_to_timed_out() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_approval_events_recorded() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let approval_id1 = create_timed_out_approval(&store, &org_id, &session_id, false).await;
     let approval_id2 = create_timed_out_approval(&store, &org_id, &session_id, true).await;
@@ -234,7 +175,7 @@ async fn test_approval_events_recorded() {
         "#,
     )
     .bind(*approval_id1.as_uuid())
-    .fetch_all(pool())
+    .fetch_all(&pool)
     .await
     .expect("Failed to fetch events");
     assert_eq!(events1.len(), 1);
@@ -250,7 +191,7 @@ async fn test_approval_events_recorded() {
         "#,
     )
     .bind(*approval_id2.as_uuid())
-    .fetch_all(pool())
+    .fetch_all(&pool)
     .await
     .expect("Failed to fetch events");
     assert_eq!(events2.len(), 1);
@@ -259,13 +200,12 @@ async fn test_approval_events_recorded() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_pending_approvals_not_affected() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let timed_out_id = create_timed_out_approval(&store, &org_id, &session_id, false).await;
     let pending_id = create_pending_approval(&store, &org_id, &session_id).await;
@@ -282,15 +222,13 @@ async fn test_pending_approvals_not_affected() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_list_orgs_with_pending_approvals() {
-    let store = setup_approval_store();
-    let org_id1 = OrgId::from(uuid::Uuid::new_v4());
-    let org_id2 = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id1).await;
-    create_test_org(&org_id2).await;
-    create_test_session(&org_id1, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id1 = common::create_org(&pool).await;
+    let org_id2 = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id1).await;
 
     create_pending_approval(&store, &org_id1, &session_id).await;
 
@@ -300,13 +238,12 @@ async fn test_list_orgs_with_pending_approvals() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_mixed_auto_approve_settings() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let id_auto = create_timed_out_approval(&store, &org_id, &session_id, true).await;
     let id_no_auto = create_timed_out_approval(&store, &org_id, &session_id, false).await;
@@ -322,13 +259,12 @@ async fn test_mixed_auto_approve_settings() {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
 async fn test_process_timeouts_idempotent() {
-    let store = setup_approval_store();
-    let org_id = OrgId::from(uuid::Uuid::new_v4());
-    let session_id = SessionId::from(uuid::Uuid::new_v4());
-
-    create_test_org(&org_id).await;
-    create_test_session(&org_id, &session_id).await;
+    let pool = common::pool().await;
+    let store = ApprovalStore::new(pool.clone());
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     let approval_id = create_timed_out_approval(&store, &org_id, &session_id, false).await;
 
@@ -346,7 +282,7 @@ async fn test_process_timeouts_idempotent() {
         "#,
     )
     .bind(*approval_id.as_uuid())
-    .fetch_one(pool())
+    .fetch_one(&pool)
     .await
     .unwrap();
     assert_eq!(event_count.0, 1);

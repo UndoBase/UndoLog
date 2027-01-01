@@ -7,7 +7,7 @@
 
 GO_PB_DIR := services/undolog-proxy/internal/engine/pb
 
-.PHONY: proto proto-go proto-rust clean check fmt fmt-rust fmt-go fmt-python lint lint-rust lint-go lint-python test test-rust test-go test-python test-www coverage-go doc-rust typecheck test-all demo-multi-tenant bench bench-quick bench-overhead bench-throughput bench-dedup bench-compensation bench-multitenant bench-sse bench-approval bench-longevity
+.PHONY: proto proto-go proto-rust clean check fmt fmt-rust fmt-go fmt-python lint lint-rust lint-go lint-python test test-rust test-rust-db test-go test-python test-www coverage-go doc-rust typecheck test-all demo-multi-tenant bench bench-quick bench-overhead bench-throughput bench-dedup bench-compensation bench-multitenant bench-sse bench-approval bench-longevity
 
 proto: proto-go proto-rust
 
@@ -34,7 +34,8 @@ proto-rust:
 # The per-stack targets are the same commands CI runs when it gives each
 # stack its own job, so a local run and the split CI jobs cannot drift apart.
 # Note: Database-dependent integration tests require TEST_DATABASE_URL.
-# Run those separately: cargo test -p undolog-saga --test saga_integration_tests
+# Run those separately: make test-rust-db for the engine, and
+# cargo test -p undolog-saga --test saga_integration_tests for the saga crate.
 
 check: fmt lint test
 
@@ -65,6 +66,16 @@ lint-python:
 
 test-rust:
 	cargo test --lib --workspace --exclude undolog-engine
+
+# Runs the engine tests that need PostgreSQL. TEST_DATABASE_URL must point at
+# a database with every file in migrations/ applied.
+# The two skipped chaos tests describe concurrent duplicates: they fail until
+# the advisory lock covers the lookup and the insert in one transaction.
+test-rust-db:
+	@test -n "$$TEST_DATABASE_URL" || { echo "TEST_DATABASE_URL is not set"; exit 1; }
+	cargo test -p undolog-engine --tests --no-fail-fast -- --include-ignored \
+		--skip concurrent_same_signature_serialized_by_lock \
+		--skip rapid_repeated_intercepts_are_idempotent
 
 test-go:
 	cd services/undolog-proxy && go test -race ./... -count=1

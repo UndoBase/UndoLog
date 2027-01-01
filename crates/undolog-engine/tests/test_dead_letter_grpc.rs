@@ -11,6 +11,8 @@
 
 #![cfg(all(test, feature = "pg"))]
 
+mod common;
+
 use std::sync::Arc;
 use tonic::{Code, Request};
 use undolog_engine::grpc::pb::undo_log_engine_server::UndoLogEngine;
@@ -20,7 +22,7 @@ use undolog_store::{
     dead_letter::{CreateDeadLetterParams, DeadLetterStore},
     ApprovalStore, EffectStore, SessionStore,
 };
-use undolog_types::ids::{EffectId, OrgId, SessionId, UndoId};
+use undolog_types::ids::{EffectId, UndoId};
 
 fn mock_pool() -> sqlx::PgPool {
     sqlx::PgPool::connect_lazy("postgresql://localhost/test").unwrap()
@@ -128,14 +130,12 @@ async fn test_dead_letter_invalid_argument_validation() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn test_dead_letter_grpc_lifecycle_integration() {
-    let db_url = std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string());
-    let pool = sqlx::PgPool::connect(&db_url).await.expect("Failed to connect to test db");
+    let pool = common::pool().await;
 
     let store = DeadLetterStore::new(pool.clone());
     let effect_store = EffectStore::new(pool.clone());
     let session_store = SessionStore::new(pool.clone());
-    let approval_store = ApprovalStore::new(pool);
+    let approval_store = ApprovalStore::new(pool.clone());
     let registry = Arc::new(tokio::sync::RwLock::new(TierRegistry::new()));
     let engine = EffectEngine::new(
         effect_store,
@@ -146,9 +146,9 @@ async fn test_dead_letter_grpc_lifecycle_integration() {
     );
     let service = UndoLogEngineService::new(engine, Some(store.clone()));
 
-    let org1 = OrgId::new();
-    let org2 = OrgId::new();
-    let session_id = SessionId::new();
+    let org1 = common::create_org(&pool).await;
+    let org2 = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org1).await;
 
     // Create a dead letter record for org1
     let dl1 = store

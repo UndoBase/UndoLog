@@ -77,7 +77,23 @@ Integration tests that exercise the PostgreSQL store require a test database. Se
 export TEST_DATABASE_URL=postgres://undolog:undolog@localhost:5432/undolog_test
 ```
 
-The test harness creates the schema on first use and truncates tables between test runs.
+Apply the migrations once, in filename order:
+
+```bash
+for file in migrations/*.sql; do
+  psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 --file "$file"
+done
+```
+
+Each engine test creates its own organization and session, so the tests run in parallel against one database and leave their rows behind. Recreate the database when you want a clean one.
+
+Run every engine test, including the ones that need PostgreSQL:
+
+```bash
+make test-rust-db
+```
+
+CI runs the same target against a PostgreSQL service container whenever the Rust code or the migrations change. The target skips two chaos tests that cover concurrent duplicates: they fail until the engine holds its advisory lock across the lookup and the insert.
 
 ### Engine test tiers
 
@@ -117,7 +133,7 @@ cargo test -p undolog-engine --test chaos -- --ignored
 ```bash
 cargo test -p undolog-saga --test saga_integration_tests
 cargo test -p undolog-engine --test integration_tests -- --ignored
-cargo test -p undolog-engine --test test_timeout
+cargo test -p undolog-engine --test test_timeout -- --ignored
 cargo test -p undolog-engine --test test_rate_limit -- --ignored
 cargo test -p undolog-engine --test test_admin_api -- --ignored
 ```

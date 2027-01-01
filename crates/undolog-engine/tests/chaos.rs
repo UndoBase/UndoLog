@@ -9,6 +9,8 @@
 
 #![cfg(all(test, feature = "pg"))]
 
+mod common;
+
 use std::sync::Arc;
 
 use serde_json::json;
@@ -23,46 +25,11 @@ use undolog_types::{
 
 // ── Test helpers ───────────────────────────────────────────────────────────
 
-fn test_database_url() -> String {
-    std::env::var("TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://postgres:postgres@localhost/undolog_test".to_string())
-}
-
-async fn setup_engine() -> EffectEngine {
-    let pool = sqlx::PgPool::connect(&test_database_url())
-        .await
-        .expect("Failed to connect to test database");
-
-    let effect_store = EffectStore::new(pool.clone());
-    let session_store = SessionStore::new(pool.clone());
-    let approval_store = ApprovalStore::new(pool);
-
-    let registry = Arc::new(tokio::sync::RwLock::new(TierRegistry::new()));
-
-    EffectEngine::new(
-        effect_store,
-        session_store,
-        approval_store,
-        registry,
-        EngineConfig::default(),
-    )
-}
-
-async fn create_test_session(pool: &sqlx::PgPool, org_id: &OrgId, session_id: &SessionId) {
-    sqlx::query(
-        r#"
-        INSERT INTO undolog_sessions (
-            session_id, org_id, state, started_at, metadata
-        )
-        VALUES ($1, $2, 'active'::undolog_session_state, now(), '{}')
-        ON CONFLICT DO NOTHING
-        "#,
-    )
-    .bind(*session_id.as_uuid())
-    .bind(*org_id.as_uuid())
-    .execute(pool)
-    .await
-    .expect("insert session");
+/// Build an engine that has `charge_card` registered as Compensable.
+async fn setup_engine(pool: &sqlx::PgPool, org_id: &OrgId) -> EffectEngine {
+    let compensation = CompensationDescriptor::new("compensate_test", json!({"amount": 100}));
+    let tools = [("charge_card", ToolTier::Compensable { compensation })];
+    common::engine_with_tools(pool, org_id, &tools, EngineConfig::default()).await
 }
 
 fn compensable_call(org_id: OrgId, session_id: SessionId, step: u32) -> ToolCall {
@@ -89,12 +56,10 @@ fn compensable_call(org_id: OrgId, session_id: SessionId, step: u32) -> ToolCall
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn crash_during_compensation_does_not_corrupt_state() {
-    let engine = setup_engine().await;
-    let pool = sqlx::PgPool::connect(&test_database_url()).await.expect("connect");
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
-
-    create_test_session(&pool, &org_id, &session_id).await;
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
+    let engine = setup_engine(&pool, &org_id).await;
 
     // Spawn a long-running intercept to increase the window for abort.
     let engine_clone = engine.clone();
@@ -141,13 +106,11 @@ async fn crash_during_compensation_does_not_corrupt_state() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn concurrent_same_signature_serialized_by_lock() {
-    let engine = setup_engine().await;
-    let pool = sqlx::PgPool::connect(&test_database_url()).await.expect("connect");
+    let pool = common::pool().await;
 
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
-
-    create_test_session(&pool, &org_id, &session_id).await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
+    let engine = setup_engine(&pool, &org_id).await;
 
     // Both calls use the same session_id, step, tool_name, and args,
     // producing an identical CallSignature.
@@ -229,14 +192,12 @@ async fn db_connection_failure_propagates_error() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn new_engine_handles_pre_existing_sessions() {
-    let pool = sqlx::PgPool::connect(&test_database_url()).await.expect("connect");
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
-
-    create_test_session(&pool, &org_id, &session_id).await;
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
 
     // "Restart": fresh engine, empty cache.
-    let engine = setup_engine().await;
+    let engine = setup_engine(&pool, &org_id).await;
 
     let call = compensable_call(org_id, session_id, 0);
     let result = engine.intercept(call).await;
@@ -252,12 +213,10 @@ async fn new_engine_handles_pre_existing_sessions() {
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn rapid_repeated_intercepts_are_idempotent() {
-    let engine = setup_engine().await;
-    let pool = sqlx::PgPool::connect(&test_database_url()).await.expect("connect");
-    let org_id = OrgId::new();
-    let session_id = SessionId::new();
-
-    create_test_session(&pool, &org_id, &session_id).await;
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
+    let engine = setup_engine(&pool, &org_id).await;
 
     // Fire 10 intercepts with the same signature concurrently.
     let mut handles = Vec::new();
