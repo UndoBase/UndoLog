@@ -10,7 +10,7 @@
 //! - **Idempotent**: Multiple calls with the same signature return `Replay` (no duplicates).
 //! - **Crash-safe**: Advisory locks + exactly-once semantics prevent concurrent write races.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 use tracing::{debug, info, instrument};
 
@@ -210,23 +210,44 @@ impl EffectEngine {
 
         let signature = call.signature();
 
-        // Acquire advisory lock to prevent concurrent writes with the same signature.
-        self.effect_store
-            .acquire_advisory_lock(
-                &signature,
-                self.config.lock_max_attempts,
-                self.config.lock_retry_ms,
-            )
-            .await?;
-
-        // Check for replay: has this call already been intercepted?
-        let found = self.effect_store.find_by_signature(&call.org_id, &signature).await?;
-        if let Some(existing) = found {
-            return self.answer_duplicate(&call, existing).await;
-        }
-
         // Resolve the tool's tier from registry.
         let tier = self.resolve_tier(&call.org_id, &call.tool_name, &call.tool_version).await;
+
+        // The lock, the lookup and every write below share one transaction, so
+        // concurrent duplicates see either nothing or the complete effect.
+        let mut attempt = 0;
+        let mut tx = loop {
+            if attempt == self.config.lock_max_attempts {
+                return Err(UndoLogError::AdvisoryLockTimeout {
+                    signature: signature.to_string(),
+                    attempts: attempt,
+                });
+            }
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(self.config.lock_retry_ms)).await;
+            }
+            attempt += 1;
+
+            let mut tx = self.approval_store.begin().await?;
+            // Safe calls record nothing, so they have nothing to lock.
+            let may_proceed = matches!(tier, ToolTier::Safe)
+                || self.effect_store.try_advisory_lock(&mut tx, &signature).await?;
+
+            // Check for replay even without the lock: its holder may have
+            // committed in the meantime.
+            let found =
+                self.effect_store.find_by_signature(&mut tx, &call.org_id, &signature).await?;
+            if let Some(existing) = found {
+                // Return the connection first: answering may need one.
+                tx.rollback().await?;
+                return self.answer_duplicate(&call, existing).await;
+            }
+            if may_proceed {
+                break tx;
+            }
+            // Wait without holding a connection that the lock holder may need.
+            tx.rollback().await?;
+        };
 
         // Generate a unique effect ID for this tool call.
         let effect_id = EffectId::new();
@@ -247,26 +268,16 @@ impl EffectEngine {
 
             ToolTier::Compensable { compensation } => {
                 // Insert into effect log with state = Pending.
-                let inserted = self
-                    .effect_store
-                    .insert_compensable(&call, &signature, &effect_id, compensation)
+                self.effect_store
+                    .insert_compensable(&mut tx, &call, &signature, &effect_id, compensation)
                     .await?;
 
-                if !inserted {
-                    // ON CONFLICT fired; another writer beat us to it.
-                    // This should not happen because we held the advisory lock, but handle gracefully.
-                    if let Some(existing) =
-                        self.effect_store.find_by_signature(&call.org_id, &signature).await?
-                    {
-                        return self.answer_duplicate(&call, existing).await;
-                    }
-                }
-
                 // Push undo entry onto the stack (critical: must complete before execution).
-                self.effect_store.push_undo_entry(&call, &effect_id, compensation).await?;
+                self.effect_store.push_undo_entry(&mut tx, &call, &effect_id, compensation).await?;
 
                 // Transition from pending → executing so the proxy can commit.
-                self.effect_store.set_executing(&call.org_id, &effect_id).await?;
+                self.effect_store.set_executing(&mut tx, &call.org_id, &effect_id).await?;
+                tx.commit().await?;
 
                 info!(
                     effect_id = %effect_id,
@@ -279,31 +290,31 @@ impl EffectEngine {
 
             ToolTier::Irreversible { reason } => {
                 // Insert into effect log with state = Pending.
-                let inserted =
-                    self.effect_store.insert_irreversible(&call, &signature, &effect_id).await?;
-
-                if !inserted {
-                    // Duplicate detected.
-                    if let Some(existing) =
-                        self.effect_store.find_by_signature(&call.org_id, &signature).await?
-                    {
-                        return self.answer_duplicate(&call, existing).await;
-                    }
-                }
+                self.effect_store
+                    .insert_irreversible(&mut tx, &call, &signature, &effect_id)
+                    .await?;
 
                 let approval_req = self.new_approval_request(&call, effect_id, reason);
                 let approval_request_id = approval_req.approval_request_id;
 
                 // Persist approval request.
-                self.approval_store.create(&approval_req).await?;
+                self.approval_store.create_with_conn(&mut tx, &approval_req).await?;
 
                 // Link approval to effect.
                 self.effect_store
-                    .set_approval_request_id(&call.org_id, &effect_id, &approval_request_id)
+                    .set_approval_request_id(
+                        &mut tx,
+                        &call.org_id,
+                        &effect_id,
+                        &approval_request_id,
+                    )
                     .await?;
 
                 // Suspend the session.
-                self.session_store.set_awaiting_approval(&call.org_id, &call.session_id).await?;
+                self.session_store
+                    .set_awaiting_approval(&mut tx, &call.org_id, &call.session_id)
+                    .await?;
+                tx.commit().await?;
                 // Invalidate cache: session state changed to awaiting_approval.
                 self.cache.invalidate(&call.org_id, &call.session_id).await;
 
@@ -381,7 +392,7 @@ impl EffectEngine {
         let effect_id = existing.effect_id;
         let in_progress = || UndoLogError::EffectInProgress { effect_id: effect_id.to_string() };
 
-        // The effect exists briefly before its approval request is linked.
+        // Earlier versions could record an effect before linking its request.
         let current_id = existing.approval_request_id.ok_or_else(in_progress)?;
         let current =
             self.approval_store.get(&call.org_id, &current_id).await?.ok_or_else(|| {
@@ -413,9 +424,8 @@ impl EffectEngine {
             return Err(in_progress());
         }
         self.approval_store.create_with_conn(&mut tx, &request).await?;
+        self.session_store.set_awaiting_approval(&mut tx, &call.org_id, &call.session_id).await?;
         tx.commit().await?;
-
-        self.session_store.set_awaiting_approval(&call.org_id, &call.session_id).await?;
         self.cache.invalidate(&call.org_id, &call.session_id).await;
 
         info!(
@@ -433,7 +443,10 @@ impl EffectEngine {
         org_id: &OrgId,
         effect_id: &EffectId,
     ) -> Result<(), UndoLogError> {
-        self.effect_store.set_executing(org_id, effect_id).await
+        let mut tx = self.approval_store.begin().await?;
+        self.effect_store.set_executing(&mut tx, org_id, effect_id).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Commit an effect (tool executed successfully; cache result).

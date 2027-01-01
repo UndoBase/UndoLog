@@ -69,13 +69,9 @@ test-rust:
 
 # Runs the engine tests that need PostgreSQL. TEST_DATABASE_URL must point at
 # a database with every file in migrations/ applied.
-# The two skipped chaos tests describe concurrent duplicates: they fail until
-# the advisory lock covers the lookup and the insert in one transaction.
 test-rust-db:
 	@test -n "$$TEST_DATABASE_URL" || { echo "TEST_DATABASE_URL is not set"; exit 1; }
-	cargo test -p undolog-engine --tests --no-fail-fast -- --include-ignored \
-		--skip concurrent_same_signature_serialized_by_lock \
-		--skip rapid_repeated_intercepts_are_idempotent
+	cargo test -p undolog-engine --tests --no-fail-fast -- --include-ignored
 
 test-go:
 	cd services/undolog-proxy && go test -race ./... -count=1

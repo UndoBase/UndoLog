@@ -18,7 +18,9 @@ use tokio::sync::Barrier;
 use undolog_engine::{EffectEngine, EngineConfig, InterceptOutcome, TierRegistry};
 use undolog_store::{ApprovalStore, EffectStore, SessionStore};
 use undolog_types::{
-    effect::ToolCall,
+    config::RateLimitConfig,
+    effect::{ToolCall, ToolResult},
+    errors::UndoLogError,
     ids::{OrgId, SessionId, ToolId},
     tier::{CompensationDescriptor, ToolTier},
 };
@@ -101,7 +103,7 @@ async fn crash_during_compensation_does_not_corrupt_state() {
 /// Two concurrent intercepts for the same session and step (same signature)
 /// to test advisory lock serialization.
 ///
-/// Pass criterion: Exactly one returns Execute, the other returns Replay.
+/// Pass criterion: Exactly one returns Execute, the other is told to wait.
 /// No panics, no duplicate effect entries.
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
@@ -139,17 +141,59 @@ async fn concurrent_same_signature_serialized_by_lock() {
 
     let is_execute =
         |r: &Result<InterceptOutcome, _>| matches!(r, Ok(InterceptOutcome::Execute { .. }));
-    let is_replay =
-        |r: &Result<InterceptOutcome, _>| matches!(r, Ok(InterceptOutcome::Replay { .. }));
+    let is_waiting =
+        |r: &Result<InterceptOutcome, _>| matches!(r, Err(UndoLogError::EffectInProgress { .. }));
 
-    // Advisory lock serializes: one Execute, one Replay.
+    // Advisory lock serializes: the second call finds the first one executing.
     assert!(
-        (is_execute(&result_a) && is_replay(&result_b))
-            || (is_replay(&result_a) && is_execute(&result_b)),
-        "expected one Execute and one Replay, got {:?} / {:?}",
+        (is_execute(&result_a) && is_waiting(&result_b))
+            || (is_waiting(&result_a) && is_execute(&result_b)),
+        "expected one Execute and one EffectInProgress, got {:?} / {:?}",
         result_a,
         result_b,
     );
+}
+
+/// Another transaction holds the signature lock for longer than the engine
+/// waits, as if its engine had stalled halfway through registering the call.
+///
+/// Pass criterion: The call is refused without recording anything, the circuit
+/// breaker stays closed, and the call runs once the lock is free.
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL"]
+async fn a_held_signature_lock_refuses_the_call_until_it_is_released() {
+    let pool = common::pool().await;
+    let org_id = common::create_org(&pool).await;
+    let session_id = common::create_session(&pool, &org_id).await;
+    let compensation = CompensationDescriptor::new("compensate_test", json!({}));
+    let tools = [("charge_card", ToolTier::Compensable { compensation })];
+    let config = EngineConfig {
+        lock_retry_ms: 1,
+        rate_limit_config: RateLimitConfig::new(2, 60, 100),
+        ..EngineConfig::default()
+    };
+    let engine = common::engine_with_tools(&pool, &org_id, &tools, config).await;
+    let call = compensable_call(org_id, session_id, 0);
+
+    let mut holder = pool.begin().await.expect("begin");
+    let held = EffectStore::new(pool.clone())
+        .try_advisory_lock(&mut holder, &call.signature())
+        .await
+        .expect("lock");
+    assert!(held);
+
+    for _ in 0..4 {
+        let refused = engine.intercept(call.clone()).await;
+        assert!(
+            matches!(refused, Err(UndoLogError::AdvisoryLockTimeout { .. })),
+            "got {refused:?}"
+        );
+    }
+    assert_eq!(common::effect_state(&pool, &session_id).await, None);
+
+    holder.rollback().await.expect("rollback");
+    let accepted = engine.intercept(call).await;
+    assert!(matches!(accepted, Ok(InterceptOutcome::Execute { .. })), "got {accepted:?}");
 }
 
 /// Verify the engine propagates database errors without panicking.
@@ -208,8 +252,9 @@ async fn new_engine_handles_pre_existing_sessions() {
 /// Ten concurrent intercepts with the same signature to verify
 /// exactly-once semantics under high contention.
 ///
-/// Pass criterion: Exactly one Execute, nine Replays. No panics,
-/// no duplicate effect entries.
+/// Pass criterion: Exactly one Execute, the other nine are told to wait, and
+/// a call after the commit replays the result. No panics, no duplicate effect
+/// entries.
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL"]
 async fn rapid_repeated_intercepts_are_idempotent() {
@@ -230,20 +275,19 @@ async fn rapid_repeated_intercepts_are_idempotent() {
         }));
     }
 
-    let mut execute_count = 0u32;
-    let mut replay_count = 0u32;
-
+    let mut executed = Vec::new();
     for handle in handles {
-        let result = handle.await.expect("task panicked");
-        match result {
-            Ok(InterceptOutcome::Execute { .. }) => execute_count += 1,
-            Ok(InterceptOutcome::Replay { .. }) => replay_count += 1,
-            Ok(InterceptOutcome::AwaitingApproval { .. }) => execute_count += 1,
-            Err(e) => panic!("intercept returned error: {e}"),
+        match handle.await.expect("task panicked") {
+            Ok(InterceptOutcome::Execute { effect_id }) => executed.push(effect_id),
+            Err(UndoLogError::EffectInProgress { .. }) => {}
+            other => panic!("expected Execute or EffectInProgress, got {other:?}"),
         }
     }
+    assert_eq!(executed.len(), 1, "exactly one Execute");
 
-    assert_eq!(execute_count, 1, "exactly one Execute");
-    assert_eq!(replay_count, 9, "nine Replays");
-    assert_eq!(execute_count + replay_count, 10, "all 10 calls completed");
+    let result =
+        ToolResult { success: true, output: json!({"ok": true}), error: None, duration_ms: 1 };
+    engine.commit(&org_id, &executed[0], result).await.expect("commit");
+    let retry = engine.intercept(compensable_call(org_id, session_id, 0)).await;
+    assert!(matches!(retry, Ok(InterceptOutcome::Replay { .. })), "got {retry:?}");
 }

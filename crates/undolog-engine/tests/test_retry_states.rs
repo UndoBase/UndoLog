@@ -143,13 +143,46 @@ impl Fixture {
         self.engine.fail(&self.org_id, effect_id, "upstream exploded").await.expect("fail");
     }
 
-    async fn record(&self, tool_name: &str) -> EffectRecord {
-        let signature = self.call(tool_name).signature();
+    async fn find(&self, call: &ToolCall) -> Option<EffectRecord> {
+        let mut tx = self.approvals.begin().await.expect("begin");
         self.effects
-            .find_by_signature(&self.org_id, &signature)
+            .find_by_signature(&mut tx, &self.org_id, &call.signature())
             .await
             .expect("query effect")
-            .expect("effect exists")
+    }
+
+    async fn record(&self, tool_name: &str) -> EffectRecord {
+        self.find(&self.call(tool_name)).await.expect("effect exists")
+    }
+
+    /// Send the same call from several tasks at once and collect the answers.
+    async fn intercept_concurrently(
+        &self,
+        tool_name: &str,
+    ) -> Vec<Result<InterceptOutcome, UndoLogError>> {
+        let tasks: Vec<_> = (0..8)
+            .map(|_| {
+                let (engine, call) = (self.engine.clone(), self.call(tool_name));
+                tokio::spawn(async move { engine.intercept(call).await })
+            })
+            .collect();
+        let mut answers = Vec::new();
+        for task in tasks {
+            answers.push(task.await.expect("task panicked"));
+        }
+        answers
+    }
+
+    /// Check that one of the concurrent answers runs the call and every other
+    /// one tells its caller to wait.
+    fn assert_runs_once(answers: &[Result<InterceptOutcome, UndoLogError>]) {
+        let executed =
+            answers.iter().filter(|a| matches!(a, Ok(InterceptOutcome::Execute { .. }))).count();
+        let waiting = answers
+            .iter()
+            .filter(|a| matches!(a, Err(UndoLogError::EffectInProgress { .. })))
+            .count();
+        assert_eq!((executed, waiting), (1, answers.len() - 1), "got {answers:?}");
     }
 }
 
@@ -179,6 +212,53 @@ async fn a_committed_effect_replays_and_stays_committed() {
     let record = fx.record(COMPENSABLE).await;
     assert_eq!(record.state, EffectState::Committed);
     assert_eq!(record.replay_count, 2);
+}
+
+// ── Concurrent first calls ─────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(feature = "pg", ignore = "requires TEST_DATABASE_URL")]
+async fn concurrent_first_calls_run_once() {
+    let fx = setup().await;
+
+    Fixture::assert_runs_once(&fx.intercept_concurrently(COMPENSABLE).await);
+
+    let undo = fx.effects.load_undo_stack(&fx.org_id, &fx.session_id).await.expect("undo stack");
+    assert_eq!(undo.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(feature = "pg", ignore = "requires TEST_DATABASE_URL")]
+async fn concurrent_irreversible_calls_share_one_approval() {
+    let fx = setup().await;
+
+    let answers = fx.intercept_concurrently(IRREVERSIBLE).await;
+
+    let pending = fx.approvals.list_pending(&fx.org_id).await.expect("list approvals");
+    assert_eq!(pending.len(), 1);
+    for answer in answers {
+        match answer.expect("intercept") {
+            InterceptOutcome::AwaitingApproval { approval_request_id, .. } => {
+                assert_eq!(approval_request_id, pending[0].approval_request_id);
+            }
+            other => panic!("expected AwaitingApproval, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+#[cfg_attr(feature = "pg", ignore = "requires TEST_DATABASE_URL")]
+async fn a_call_whose_compensation_cannot_be_registered_leaves_no_effect() {
+    let fx = setup().await;
+    fx.execute(COMPENSABLE).await;
+
+    // The undo stack holds one entry per step, so a different call that reuses
+    // the step fails after its effect was inserted.
+    let conflicting = ToolCall { args: json!({"to": "bob"}), ..fx.call(COMPENSABLE) };
+    let result = fx.engine.intercept(conflicting.clone()).await;
+
+    assert!(matches!(result, Err(UndoLogError::Database(_))), "got {result:?}");
+    assert!(fx.find(&conflicting).await.is_none(), "the effect must roll back with its undo entry");
 }
 
 // ── Effects still running ──────────────────────────────────────────────────
@@ -242,22 +322,7 @@ async fn concurrent_retries_of_a_failed_call_run_it_once() {
     let first = fx.execute(COMPENSABLE).await;
     fx.fail(&first).await;
 
-    let retries: Vec<_> = (0..8)
-        .map(|_| {
-            let (engine, call) = (fx.engine.clone(), fx.call(COMPENSABLE));
-            tokio::spawn(async move { engine.intercept(call).await })
-        })
-        .collect();
-
-    let mut executed = 0;
-    for retry in retries {
-        match retry.await.expect("task panicked") {
-            Ok(InterceptOutcome::Execute { .. }) => executed += 1,
-            Err(UndoLogError::EffectInProgress { .. }) => {}
-            other => panic!("expected Execute or EffectInProgress, got {other:?}"),
-        }
-    }
-    assert_eq!(executed, 1);
+    Fixture::assert_runs_once(&fx.intercept_concurrently(COMPENSABLE).await);
 }
 
 // ── Irreversible effects ───────────────────────────────────────────────────

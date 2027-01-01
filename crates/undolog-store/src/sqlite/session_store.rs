@@ -67,9 +67,10 @@ impl SessionStore {
     }
 
     /// Transition a session to `awaiting_approval`.
-    #[instrument(skip(self), fields(org_id = %org_id, session_id = %session_id))]
+    #[instrument(skip(self, conn), fields(org_id = %org_id, session_id = %session_id))]
     pub async fn set_awaiting_approval(
         &self,
+        conn: &mut SqliteConnection,
         org_id: &OrgId,
         session_id: &SessionId,
     ) -> UndoLogResult<()> {
@@ -80,7 +81,7 @@ impl SessionStore {
         )
         .bind(session_id.to_string())
         .bind(org_id.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(())
     }

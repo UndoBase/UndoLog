@@ -1,9 +1,9 @@
 //! EffectStore - repository for `undolog_effect_log` and `undolog_undo_stack`.
 //!
 //! # Exactly-once guarantee
-//! `pg_try_advisory_xact_lock(key)` prevents concurrent racing writers.
-//! `find_by_signature` before insert catches in-flight duplicates.
-//! Partition-level unique indexes handle edge-case violations.
+//! The caller runs `try_advisory_lock`, `find_by_signature` and the insert in
+//! one transaction, so a signature is recorded at most once.
+//! Partition-level unique indexes reject any write that bypasses the lock.
 //!
 //! # Advisory lock key
 //! Derived via FNV-1a 64-bit hash of the call_signature string.
@@ -37,74 +37,47 @@ impl EffectStore {
 
     // ── Advisory lock ─────────────────────────────────────────────────────
 
-    /// Acquire a transaction-scoped advisory lock for the given call signature.
+    /// Try to claim a call signature for the rest of the caller's transaction.
     ///
-    /// Uses `pg_try_advisory_xact_lock()` - returns immediately if unavailable.
-    /// Retries up to `max_attempts` times with `retry_ms` sleep between attempts.
-    ///
-    /// The lock is automatically released when the surrounding transaction ends.
-    ///
-    /// # Go counterpart
-    /// ```go
-    /// func advisoryLockKey(sig string) int64 {
-    ///     h := fnv.New64a()
-    ///     h.Write([]byte(sig))
-    ///     return int64(h.Sum64())
-    /// }
-    /// ```
-    #[instrument(skip(self), fields(signature = %signature))]
-    pub async fn acquire_advisory_lock(
+    /// Returns `false` at once if another transaction holds the lock. `conn`
+    /// must be inside a transaction that also looks up and inserts the effect:
+    /// PostgreSQL releases the lock when that transaction ends, and outside one
+    /// it ends with this statement.
+    #[instrument(skip(self, conn), fields(signature = %signature))]
+    pub async fn try_advisory_lock(
         &self,
+        conn: &mut PgConnection,
         signature: &CallSignature,
-        max_attempts: u32,
-        retry_ms: u64,
-    ) -> UndoLogResult<()> {
-        let lock_key = advisory_lock_key(signature.as_str());
-        let mut conn = self.pool.acquire().await?;
-
-        for attempt in 0..max_attempts {
-            let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-                .bind(lock_key)
-                .fetch_one(&mut *conn)
-                .await?;
-
-            if acquired {
-                debug!(attempt, "Advisory lock acquired");
-                return Ok(());
-            }
-
-            if attempt + 1 < max_attempts {
-                tokio::time::sleep(tokio::time::Duration::from_millis(retry_ms)).await;
-            }
-        }
-
-        Err(UndoLogError::AdvisoryLockTimeout {
-            signature: signature.to_string(),
-            attempts: max_attempts,
-        })
+    ) -> UndoLogResult<bool> {
+        let acquired = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+            .bind(advisory_lock_key(signature.as_str()))
+            .fetch_one(conn)
+            .await?;
+        Ok(acquired)
     }
 
     // ── Insert (Compensable) ──────────────────────────────────────────────
 
     /// Insert a Compensable tool call into the effect log.
     ///
-    /// Returns `true` if inserted. Duplicate prevention is handled by the
-    /// advisory lock and `find_by_signature` check in the caller.
+    /// Callers prevent duplicates by holding the advisory lock and checking
+    /// `find_by_signature` in the same transaction.
     ///
     /// Compensation args are captured **before** execution so a crash between
     /// insert and execution still leaves the undo information persisted.
-    #[instrument(skip(self, call, compensation), fields(
+    #[instrument(skip(self, conn, call, compensation), fields(
         session_id = %call.session_id,
         tool_name  = %call.tool_name,
         step       = call.step_index,
     ))]
     pub async fn insert_compensable(
         &self,
+        conn: &mut PgConnection,
         call: &ToolCall,
         signature: &CallSignature,
         effect_id: &EffectId,
         compensation: &CompensationDescriptor,
-    ) -> UndoLogResult<bool> {
+    ) -> UndoLogResult<()> {
         let compensation_args = serde_json::to_value(&compensation.args)?;
         let args_snapshot = serde_json::to_value(&call.args)?;
 
@@ -134,28 +107,28 @@ impl EffectStore {
         .bind(call.step_index as i32)
         .bind(&args_snapshot)
         .bind(&compensation_args)
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
-        // Lock + find_by_signature above already prevent duplicates.
-        // Partition-level unique indexes handle any edge case.
-        Ok(true)
+        Ok(())
     }
 
     // ── Insert (Irreversible) ─────────────────────────────────────────────
 
     /// Insert an Irreversible tool call (state = `pending`).
-    /// Returns `true` if inserted, `false` if duplicate.
-    #[instrument(skip(self, call), fields(
+    ///
+    /// Callers prevent duplicates the same way as for `insert_compensable`.
+    #[instrument(skip(self, conn, call), fields(
         session_id = %call.session_id,
         tool_name  = %call.tool_name,
     ))]
     pub async fn insert_irreversible(
         &self,
+        conn: &mut PgConnection,
         call: &ToolCall,
         signature: &CallSignature,
         effect_id: &EffectId,
-    ) -> UndoLogResult<bool> {
+    ) -> UndoLogResult<()> {
         let args_snapshot = serde_json::to_value(&call.args)?;
 
         sqlx::query(
@@ -183,10 +156,10 @@ impl EffectStore {
         .bind(&call.tool_version)
         .bind(call.step_index as i32)
         .bind(&args_snapshot)
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
-        Ok(true)
+        Ok(())
     }
 
     // ── Push undo stack entry ─────────────────────────────────────────────
@@ -197,13 +170,14 @@ impl EffectStore {
     /// This MUST complete before the action executes. If the process crashes
     /// between this insert and the tool call, compensation can still run on
     /// recovery because it is already persisted.
-    #[instrument(skip(self, call, compensation), fields(
+    #[instrument(skip(self, conn, call, compensation), fields(
         session_id = %call.session_id,
         fn_name    = %compensation.fn_name,
         step       = call.step_index,
     ))]
     pub async fn push_undo_entry(
         &self,
+        conn: &mut PgConnection,
         call: &ToolCall,
         effect_id: &EffectId,
         compensation: &CompensationDescriptor,
@@ -233,7 +207,7 @@ impl EffectStore {
         .bind(&compensation.fn_name)
         .bind(&compensation.fn_version)
         .bind(&compensation_args)
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
         debug!(fn_name = %compensation.fn_name, "Undo stack entry registered");
@@ -244,7 +218,12 @@ impl EffectStore {
 
     /// Mark an effect as executing. Called just before the Go proxy forwards
     /// the call to the actual tool server.
-    pub async fn set_executing(&self, org_id: &OrgId, effect_id: &EffectId) -> UndoLogResult<()> {
+    pub async fn set_executing(
+        &self,
+        conn: &mut PgConnection,
+        org_id: &OrgId,
+        effect_id: &EffectId,
+    ) -> UndoLogResult<()> {
         let rows = sqlx::query(
             r#"
             UPDATE undolog_effect_log
@@ -256,7 +235,7 @@ impl EffectStore {
         )
         .bind(*effect_id.as_uuid())
         .bind(*org_id.as_uuid())
-        .execute(&self.pool)
+        .execute(conn)
         .await?
         .rows_affected();
 
@@ -372,6 +351,7 @@ impl EffectStore {
     /// Find an effect record by call signature (used on the replay path).
     pub async fn find_by_signature(
         &self,
+        conn: &mut PgConnection,
         org_id: &OrgId,
         signature: &CallSignature,
     ) -> UndoLogResult<Option<EffectRecord>> {
@@ -393,7 +373,7 @@ impl EffectStore {
         )
         .bind(signature.as_str())
         .bind(*org_id.as_uuid())
-        .fetch_optional(&self.pool)
+        .fetch_optional(conn)
         .await?;
 
         maybe_row.map(map_effect_row).transpose()
@@ -517,6 +497,7 @@ impl EffectStore {
     /// Link an approval request to an effect log entry.
     pub async fn set_approval_request_id(
         &self,
+        conn: &mut PgConnection,
         org_id: &OrgId,
         effect_id: &EffectId,
         approval_request_id: &ApprovalRequestId,
@@ -532,7 +513,7 @@ impl EffectStore {
         .bind(*approval_request_id.as_uuid())
         .bind(*effect_id.as_uuid())
         .bind(*org_id.as_uuid())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(())
     }

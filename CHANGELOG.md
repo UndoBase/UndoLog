@@ -136,6 +136,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Engine: identical calls that arrive at the same moment now run the tool
+  exactly once. The signature lock, the lookup and every write share one
+  transaction, so the other callers wait or receive the same approval
+  request, and a failed registration leaves no partial effect behind.
+  ``AdvisoryLockTimeout`` is now retryable and the proxy answers 503.
+
 - Engine: retried calls are now answered by the state of the recorded
   effect. A retry keeps a pending approval usable, runs a failed call
   again, and waits for a call that is still executing. Before, each of

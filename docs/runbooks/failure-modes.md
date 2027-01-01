@@ -103,10 +103,10 @@ Maps each error code to cause, detection, recovery steps, and prevention.
 
 | Field | Value |
 |-------|-------|
-| Cause | Could not acquire PostgreSQL advisory lock after max attempts |
-| Detection | Engine returns `AdvisoryLockTimeout` gRPC error |
+| Cause | Another transaction was still registering the same call after max attempts |
+| Detection | Engine returns `AdvisoryLockTimeout` with gRPC status `RESOURCE_EXHAUSTED`; proxy returns HTTP `503 Service Unavailable` with `Retry-After` |
 | Recovery | Retry the operation; increase `UNDOLOG_LOCK_MAX_ATTEMPTS` or `UNDOLOG_LOCK_RETRY_MS` |
-| Prevention | Tune lock settings for expected concurrency; monitor lock contention |
+| Prevention | Look for slow transactions on `undolog_effect_log` and `undolog_sessions`; tune lock settings for expected concurrency |
 
 ---
 

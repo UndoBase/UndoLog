@@ -188,9 +188,9 @@ Errors produced by the UndoLog runtime across all crates. The `UndoLogError` enu
 
 **When raised:** The engine could not acquire a PostgreSQL advisory lock for a call signature after `UNDOLOG_LOCK_MAX_ATTEMPTS` attempts.
 
-**Example scenario:** High concurrency on the same tool call signature, causing repeated lock collisions.
+**Example scenario:** An agent sends the same call twice at once, and a slow database keeps the first registration open for longer than the second one waits.
 
-**How to handle:** Retry the operation. If persistent, increase `UNDOLOG_LOCK_MAX_ATTEMPTS` or `UNDOLOG_LOCK_RETRY_MS`. The lock is only held for the duration of the INSERT transaction (typically < 100ms).
+**How to handle:** Wait and retry. The gRPC status is `RESOURCE_EXHAUSTED`, which the proxy returns as `503` with a `Retry-After` header. The error does not count toward the circuit breaker. If persistent, increase `UNDOLOG_LOCK_MAX_ATTEMPTS` or `UNDOLOG_LOCK_RETRY_MS`. The lock is only held while the engine records the call, not while the tool runs.
 
 ---
 
