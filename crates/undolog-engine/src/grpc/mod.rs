@@ -25,6 +25,7 @@ use tracing::{info_span, instrument};
 use undolog_types::{
     approval::{ApprovalRequest, ApprovalState},
     effect::{ToolCall, ToolResult},
+    errors::UndoLogError,
     ids::{ApprovalRequestId, EffectId, OrgId},
 };
 
@@ -114,7 +115,7 @@ impl pb::undo_log_engine_server::UndoLogEngine for UndoLogEngineService {
                 };
                 Ok(Response::new(response))
             }
-            Err(e) => Err(Status::internal(format!("intercept failed: {e}"))),
+            Err(e) => Err(intercept_error_to_status(&e)),
         }
     }
 
@@ -465,6 +466,19 @@ fn approval_record_to_proto(a: ApprovalRequest) -> pb::ApprovalRecord {
     }
 }
 
+/// Map an intercept failure to the gRPC status the caller should act on.
+///
+/// The proxy answers `RESOURCE_EXHAUSTED` with 503 and a Retry-After header,
+/// which is what a caller must do while the original call is still running.
+fn intercept_error_to_status(e: &UndoLogError) -> Status {
+    let message = format!("intercept failed: {e}");
+    match e {
+        UndoLogError::EffectInProgress { .. } => Status::resource_exhausted(message),
+        UndoLogError::EffectNotReplayable { .. } => Status::failed_precondition(message),
+        _ => Status::internal(message),
+    }
+}
+
 /// Parse a dead-letter ID from a string, returning a gRPC `Status` on failure.
 #[allow(clippy::result_large_err)]
 fn parse_dead_letter_id(s: &str) -> Result<uuid::Uuid, Status> {
@@ -508,6 +522,25 @@ mod tests {
         approval::ApprovalState,
         ids::{ApprovalRequestId, EffectId, OrgId, SessionId},
     };
+
+    #[test]
+    fn intercept_errors_tell_the_caller_whether_to_retry() {
+        let effect_id = "e1".to_string();
+        let cases = [
+            (
+                UndoLogError::EffectInProgress { effect_id: effect_id.clone() },
+                tonic::Code::ResourceExhausted,
+            ),
+            (
+                UndoLogError::EffectNotReplayable { effect_id, state: "rejected".to_string() },
+                tonic::Code::FailedPrecondition,
+            ),
+            (UndoLogError::Internal("disk full".to_string()), tonic::Code::Internal),
+        ];
+        for (error, code) in cases {
+            assert_eq!(intercept_error_to_status(&error).code(), code, "{error}");
+        }
+    }
 
     #[test]
     fn approval_record_to_proto_maps_fields() {

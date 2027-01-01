@@ -33,7 +33,7 @@ section: "reference"
 | `compensation_failed` | Compensation itself failed; requires manual intervention. |
 | `approved` | Human approved an irreversible action; ready for proxy execution. |
 | `rejected` | Human rejected an irreversible action; session halted. |
-| `replayed` | Result was served from cache (exactly-once replay path). |
+| `replayed` | Written by earlier versions when a result was served from cache. Replays now keep the `committed` state. |
 
 ### `undolog_session_state`
 

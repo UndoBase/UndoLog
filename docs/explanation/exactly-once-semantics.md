@@ -138,7 +138,7 @@ If `RETURNING` returns no rows: the call_signature already exists from a
 previous execution. The engine loads the cached result from
 `undolog_effect_log.result_snapshot` and returns `Replay { effect_id,
 result }`. The proxy returns the cached result to the caller without
-executing the tool. The effect state transitions to `replayed` and the
+executing the tool. The effect state does not change and the
 `replay_count` counter increments.
 
 The UNIQUE constraint on `undolog_effect_log.call_signature` is the

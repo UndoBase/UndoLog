@@ -136,6 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Engine: retried calls are now answered by the state of the recorded
+  effect. A retry keeps a pending approval usable, runs a failed call
+  again, and waits for a call that is still executing. Before, each of
+  these returned an empty success or an error that never cleared.
+
 - Engine: synchronized standalone migration CLI with migration 0005 to
   ensure dead-letter queue table is created on clean databases.
 

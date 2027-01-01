@@ -186,12 +186,23 @@ impl ToolCall {
 
 /// The output of a successfully executed tool call.
 /// Cached in `undolog_effect_log.result_snapshot` for replay on restore.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Missing fields take their defaults because failed calls recorded by earlier
+/// versions stored only `error`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ToolResult {
     pub success: bool,
     pub output: serde_json::Value,
     pub error: Option<String>,
     pub duration_ms: u64,
+}
+
+impl ToolResult {
+    /// Build the result recorded for a call that failed without output.
+    pub fn failure(reason: &str) -> Self {
+        Self { error: Some(reason.to_string()), ..Self::default() }
+    }
 }
 
 // ── EffectState ───────────────────────────────────────────────────────────────
@@ -309,6 +320,23 @@ mod tests {
     use super::*;
     use serde_json::json;
     use uuid::Uuid;
+
+    #[test]
+    fn tool_result_reads_failures_recorded_without_the_full_envelope() {
+        let result: ToolResult = serde_json::from_value(json!({"error": "timeout"})).unwrap();
+        assert!(!result.success);
+        assert_eq!(result.error.as_deref(), Some("timeout"));
+        assert_eq!(result.output, serde_json::Value::Null);
+    }
+
+    #[test]
+    fn tool_result_failure_round_trips() {
+        let json = serde_json::to_value(ToolResult::failure("timeout")).unwrap();
+        assert_eq!(
+            json,
+            json!({"success": false, "output": null, "error": "timeout", "duration_ms": 0})
+        );
+    }
 
     fn sid() -> SessionId {
         SessionId::from(Uuid::new_v4())

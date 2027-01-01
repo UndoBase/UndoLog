@@ -143,6 +143,7 @@ replays the cached result instead of re-running the tool.
 | `502 Bad Gateway` | `intercept_failed` | Engine interception call failed. |
 | `502 Bad Gateway` | `tool_error` | Upstream tool execution failed. |
 | `502 Bad Gateway` | `commit_failed` | Engine commit call failed after successful execution. |
+| `503 Service Unavailable` | `intercept_failed` | The same call is still executing, or the engine is at capacity. Retry after the `Retry-After` header. |
 
 **Error body:**
 

@@ -29,6 +29,17 @@ impl ApprovalStore {
 
     /// Persist a new approval request (state = `pending`).
     pub async fn create(&self, req: &ApprovalRequest) -> UndoLogResult<()> {
+        let mut conn = self.pool.acquire().await?;
+        self.create_with_conn(&mut conn, req).await
+    }
+
+    /// Persist a new approval request on the caller's connection, so it can
+    /// share a transaction with the effect it belongs to.
+    pub async fn create_with_conn(
+        &self,
+        conn: &mut PgConnection,
+        req: &ApprovalRequest,
+    ) -> UndoLogResult<()> {
         let proposed_args = serde_json::to_value(&req.proposed_args)?;
         let agent_context = serde_json::to_value(&req.agent_context)?;
 
@@ -60,7 +71,7 @@ impl ApprovalStore {
         .bind(&agent_context)
         .bind(req.timeout_at)
         .bind(req.auto_approve_on_timeout)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?;
 
         Ok(())
