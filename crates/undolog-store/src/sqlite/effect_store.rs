@@ -1,7 +1,7 @@
 //! SQLite EffectStore: effect log and undo stack operations.
 //!
-//! No advisory locks. Concurrency safety relies on SQLite WAL mode and
-//! the UNIQUE constraint on `call_signature`.
+//! No advisory locks. Concurrency safety relies on the single pooled
+//! connection and the UNIQUE constraint on `call_signature`.
 
 use sqlx::sqlite::{SqliteConnection, SqlitePool};
 use tracing::{debug, instrument, warn};
@@ -28,42 +28,40 @@ impl EffectStore {
         Self { pool }
     }
 
-    /// Advisory lock is not available on SQLite. Returns `Ok(())` unconditionally.
+    /// Claim a call signature for the rest of the caller's transaction.
     ///
-    /// SQLite WAL mode provides sufficient concurrency safety for local
-    /// development. The UNIQUE constraint on `call_signature` prevents
-    /// duplicate inserts.
-    #[instrument(skip(self), fields(signature = %_signature))]
-    pub async fn acquire_advisory_lock(
+    /// Always returns `true`. SQLite has no advisory locks and needs none: the
+    /// pool has one connection, so one transaction runs at a time.
+    pub async fn try_advisory_lock(
         &self,
+        _conn: &mut SqliteConnection,
         _signature: &CallSignature,
-        _max_attempts: u32,
-        _retry_ms: u64,
-    ) -> UndoLogResult<()> {
-        Ok(())
+    ) -> UndoLogResult<bool> {
+        Ok(true)
     }
 
     /// Insert a Compensable tool call into the effect log.
     ///
-    /// Returns `Ok(true)` if inserted, `Ok(false)` if a duplicate signature
-    /// already exists (ON CONFLICT DO NOTHING).
-    #[instrument(skip(self, call, compensation), fields(
+    /// Fails if the signature is already recorded. Callers look it up first in
+    /// the same transaction.
+    #[instrument(skip(self, conn, call, compensation), fields(
         session_id = %call.session_id,
         tool_name  = %call.tool_name,
         step       = call.step_index,
     ))]
     pub async fn insert_compensable(
         &self,
+        conn: &mut SqliteConnection,
         call: &ToolCall,
         signature: &CallSignature,
         effect_id: &EffectId,
         compensation: &CompensationDescriptor,
-    ) -> UndoLogResult<bool> {
+    ) -> UndoLogResult<()> {
         let compensation_args = serde_json::to_value(&compensation.args)?;
         let args_snapshot = serde_json::to_value(&call.args)?;
 
-        let rows = sqlx::query(
-            r#"INSERT OR IGNORE INTO undolog_effect_log (
+        sqlx::query(
+            r#"INSERT INTO undolog_effect_log (
                 effect_id, org_id, session_id, tool_id,
                 call_signature, tool_name, tool_version, tier,
                 step_index, args_snapshot, compensation_args,
@@ -85,30 +83,31 @@ impl EffectStore {
         .bind(call.step_index as i64)
         .bind(args_snapshot.to_string())
         .bind(compensation_args.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
-        Ok(rows.rows_affected() > 0)
+        Ok(())
     }
 
     /// Insert an Irreversible tool call (state = `pending`).
     ///
-    /// Returns `Ok(true)` if inserted, `Ok(false)` if a duplicate signature
-    /// already exists (ON CONFLICT DO NOTHING).
-    #[instrument(skip(self, call), fields(
+    /// Fails if the signature is already recorded. Callers look it up first in
+    /// the same transaction.
+    #[instrument(skip(self, conn, call), fields(
         session_id = %call.session_id,
         tool_name  = %call.tool_name,
     ))]
     pub async fn insert_irreversible(
         &self,
+        conn: &mut SqliteConnection,
         call: &ToolCall,
         signature: &CallSignature,
         effect_id: &EffectId,
-    ) -> UndoLogResult<bool> {
+    ) -> UndoLogResult<()> {
         let args_snapshot = serde_json::to_value(&call.args)?;
 
-        let rows = sqlx::query(
-            r#"INSERT OR IGNORE INTO undolog_effect_log (
+        sqlx::query(
+            r#"INSERT INTO undolog_effect_log (
                 effect_id, org_id, session_id, tool_id,
                 call_signature, tool_name, tool_version, tier,
                 step_index, args_snapshot,
@@ -129,20 +128,21 @@ impl EffectStore {
         .bind(&call.tool_version)
         .bind(call.step_index as i64)
         .bind(args_snapshot.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
-        Ok(rows.rows_affected() > 0)
+        Ok(())
     }
 
     /// Push a compensation entry onto the undo stack.
-    #[instrument(skip(self, call, compensation), fields(
+    #[instrument(skip(self, conn, call, compensation), fields(
         session_id = %call.session_id,
         fn_name    = %compensation.fn_name,
         step       = call.step_index,
     ))]
     pub async fn push_undo_entry(
         &self,
+        conn: &mut SqliteConnection,
         call: &ToolCall,
         effect_id: &EffectId,
         compensation: &CompensationDescriptor,
@@ -169,7 +169,7 @@ impl EffectStore {
         .bind(&compensation.fn_name)
         .bind(&compensation.fn_version)
         .bind(compensation_args.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
 
         debug!(fn_name = %compensation.fn_name, "Undo stack entry registered");
@@ -177,8 +177,13 @@ impl EffectStore {
     }
 
     /// Mark an effect as executing.
-    #[instrument(skip(self), fields(org_id = %org_id, effect_id = %effect_id))]
-    pub async fn set_executing(&self, org_id: &OrgId, effect_id: &EffectId) -> UndoLogResult<()> {
+    #[instrument(skip(self, conn), fields(org_id = %org_id, effect_id = %effect_id))]
+    pub async fn set_executing(
+        &self,
+        conn: &mut SqliteConnection,
+        org_id: &OrgId,
+        effect_id: &EffectId,
+    ) -> UndoLogResult<()> {
         let rows = sqlx::query(
             r#"UPDATE undolog_effect_log
              SET state = 'executing'
@@ -186,7 +191,7 @@ impl EffectStore {
         )
         .bind(effect_id.to_string())
         .bind(org_id.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?
         .rows_affected();
 
@@ -288,9 +293,10 @@ impl EffectStore {
     }
 
     /// Find an effect record by call signature.
-    #[instrument(skip(self), fields(org_id = %org_id))]
+    #[instrument(skip(self, conn), fields(org_id = %org_id))]
     pub async fn find_by_signature(
         &self,
+        conn: &mut SqliteConnection,
         org_id: &OrgId,
         signature: &CallSignature,
     ) -> UndoLogResult<Option<EffectRecord>> {
@@ -308,7 +314,7 @@ impl EffectStore {
         )
         .bind(signature.as_str())
         .bind(org_id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(conn)
         .await?;
 
         maybe_row.map(map_effect_row).transpose()
@@ -414,9 +420,10 @@ impl EffectStore {
     }
 
     /// Link an approval request to an effect log entry.
-    #[instrument(skip(self), fields(org_id = %org_id, effect_id = %effect_id))]
+    #[instrument(skip(self, conn), fields(org_id = %org_id, effect_id = %effect_id))]
     pub async fn set_approval_request_id(
         &self,
+        conn: &mut SqliteConnection,
         org_id: &OrgId,
         effect_id: &EffectId,
         approval_request_id: &ApprovalRequestId,
@@ -429,7 +436,7 @@ impl EffectStore {
         .bind(approval_request_id.to_string())
         .bind(effect_id.to_string())
         .bind(org_id.to_string())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(())
     }

@@ -42,7 +42,7 @@ async fn test_schema_init_and_session() {
 
 #[tokio::test]
 async fn test_effect_insert_and_find() {
-    let (effect_store, _, _) = build_stores(":memory:").await.unwrap();
+    let (effect_store, _, approval_store) = build_stores(":memory:").await.unwrap();
 
     let org_id = OrgId::new();
     let session_id = SessionId::new();
@@ -51,13 +51,13 @@ async fn test_effect_insert_and_find() {
     let signature = call.signature();
     let compensation = CompensationDescriptor::new("comp_test", serde_json::json!({}));
 
-    let inserted = effect_store
-        .insert_compensable(&call, &signature, &effect_id, &compensation)
+    let mut tx = approval_store.begin().await.unwrap();
+    effect_store
+        .insert_compensable(&mut tx, &call, &signature, &effect_id, &compensation)
         .await
         .unwrap();
-    assert!(inserted);
 
-    let found = effect_store.find_by_signature(&org_id, &signature).await.unwrap();
+    let found = effect_store.find_by_signature(&mut tx, &org_id, &signature).await.unwrap();
     assert!(found.is_some());
     let found = found.unwrap();
     assert_eq!(found.effect_id, effect_id);
@@ -83,7 +83,7 @@ async fn test_session_state_transitions() {
 
 #[tokio::test]
 async fn test_effect_commit() {
-    let (effect_store, _, _) = build_stores(":memory:").await.unwrap();
+    let (effect_store, _, approval_store) = build_stores(":memory:").await.unwrap();
 
     let org_id = OrgId::new();
     let session_id = SessionId::new();
@@ -92,9 +92,13 @@ async fn test_effect_commit() {
     let signature = call.signature();
     let compensation = CompensationDescriptor::new("comp_test", serde_json::json!({}));
 
-    effect_store.insert_compensable(&call, &signature, &effect_id, &compensation).await.unwrap();
-
-    effect_store.set_executing(&org_id, &effect_id).await.unwrap();
+    let mut tx = approval_store.begin().await.unwrap();
+    effect_store
+        .insert_compensable(&mut tx, &call, &signature, &effect_id, &compensation)
+        .await
+        .unwrap();
+    effect_store.set_executing(&mut tx, &org_id, &effect_id).await.unwrap();
+    tx.commit().await.unwrap();
 
     let result = ToolResult {
         success: true,
@@ -104,7 +108,9 @@ async fn test_effect_commit() {
     };
     effect_store.commit_effect(&org_id, &effect_id, result).await.unwrap();
 
-    let found = effect_store.find_by_signature(&org_id, &signature).await.unwrap().unwrap();
+    let mut tx = approval_store.begin().await.unwrap();
+    let found =
+        effect_store.find_by_signature(&mut tx, &org_id, &signature).await.unwrap().unwrap();
     assert_eq!(found.state, undolog_types::effect::EffectState::Committed);
 }
 

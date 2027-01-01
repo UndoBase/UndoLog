@@ -79,7 +79,9 @@ impl UndoLogError {
     pub fn is_duplicate_call(&self) -> bool {
         matches!(
             self,
-            UndoLogError::EffectInProgress { .. } | UndoLogError::EffectNotReplayable { .. }
+            UndoLogError::EffectInProgress { .. }
+                | UndoLogError::EffectNotReplayable { .. }
+                | UndoLogError::AdvisoryLockTimeout { .. }
         )
     }
 }

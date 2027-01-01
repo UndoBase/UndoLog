@@ -103,49 +103,51 @@ acquired = pg_try_advisory_xact_lock(lock_key)
 ```
 
 The advisory lock is transaction-scoped: it is automatically released
-when the surrounding transaction commits or rolls back. This prevents two
-concurrent proxy instances from racing to insert the same signature. The
-lock key derivation uses FNV-1a, not BLAKE3, because advisory locks
+when the surrounding transaction commits or rolls back. The engine runs
+the lock, the lookup of the signature, and every write for the new effect
+in that one transaction. Two engines that receive the same call at the
+same moment therefore cannot both find the signature missing and both
+insert it.
+
+The lock key derivation uses FNV-1a, not BLAKE3, because advisory locks
 require a 64-bit integer key and FNV-1a is fast (no cryptographic
 overhead for a non-security use case). Advisory locking is implemented
-entirely in the Rust engine:
+entirely in the Rust engine, in `EffectStore::try_advisory_lock`
+(`crates/undolog-store/src/effect_store.rs`).
 
-| Language | Implementation |
-|---|---|
-| Rust | `crates/undolog-store/src/effect_store.rs:585-602` |
+If another transaction holds the lock, the engine still looks for the
+signature, because the holder may have committed in the meantime. If the
+signature is not there yet, the engine ends its transaction, waits
+`retry_ms` (default: 100ms), and tries again. After `max_attempts`
+(default: 3) it returns `AdvisoryLockTimeout`, which the proxy answers
+with `503` and `Retry-After`. Under normal operation, the lock is
+acquired on the first attempt.
 
-If the lock cannot be acquired after `max_attempts` (default: 3) with
-`retry_ms` delay (default: 100ms), the engine returns
-`AdvisoryLockTimeout`. This is a safety valve: under normal operation,
-the lock is acquired on the first attempt.
+SQLite has no advisory locks. The engine uses a single SQLite connection,
+so one transaction runs at a time and no lock is needed.
 
-### Layer 3: UNIQUE Constraint (Safety Net)
+### Layer 3: Lookup and Insert in One Transaction
 
-After acquiring the lock, the engine executes:
+With the lock held, the engine looks up the signature:
 
-```sql
-INSERT INTO undolog_effect_log (...)
-VALUES (...)
-ON CONFLICT (call_signature) DO NOTHING
-RETURNING effect_id, state;
-```
+- **Not found:** this is a new call. The engine inserts the effect. For a
+  Compensable tool it also pushes the undo entry and marks the effect as
+  executing. For an Irreversible tool it also creates the approval request
+  and suspends the session. Then it commits. If any of these writes fails,
+  all of them roll back, so no effect exists without its undo entry or its
+  approval request.
+- **Found:** this is a duplicate, and the engine answers it by the state of
+  the recorded effect. A committed effect returns `Replay` with the cached
+  `result_snapshot`, and the proxy returns that result without executing
+  the tool. The effect state does not change and the `replay_count` counter
+  increments. An effect that is still executing returns `EffectInProgress`.
+  [Effect states](../reference/effect-states.md) lists every answer.
 
-If `RETURNING` returns a row: new call, inserted successfully. The engine
-returns `Execute { effect_id }` and the proxy forwards the call to the
-upstream tool server.
-
-If `RETURNING` returns no rows: the call_signature already exists from a
-previous execution. The engine loads the cached result from
-`undolog_effect_log.result_snapshot` and returns `Replay { effect_id,
-result }`. The proxy returns the cached result to the caller without
-executing the tool. The effect state does not change and the
-`replay_count` counter increments.
-
-The UNIQUE constraint on `undolog_effect_log.call_signature` is the
-last-resort safety net. It catches cases the advisory lock cannot:
-PostgreSQL failover (lock metadata lost on promotion), multiple database
-connections that bypass the proxy, or a lock acquisition failure that
-raced past the retry limit.
+A unique index on `call_signature` in each monthly partition of
+`undolog_effect_log` is the last-resort safety net. It rejects a second
+insert by a writer that bypasses the engine's lock. PostgreSQL cannot
+enforce the constraint across partitions, so the lookup, which searches
+all of them, is what recognizes a retry from an earlier month.
 
 ## The Intercept Flow (Complete)
 
@@ -158,19 +160,20 @@ Proxy sends ToolCall to Rust engine via gRPC
   ↓
 Engine computes BLAKE3 signature
   ↓
-Engine acquires pg_try_advisory_xact_lock(FNV-1a(signature))
-  ↙        ↘
-acquired    not acquired (retry × 3 → error)
+BEGIN; pg_try_advisory_xact_lock(FNV-1a(signature))
   ↓
-INSERT ... ON CONFLICT DO NOTHING
-  ↙        ↘
-inserted    already exists
-  ↓           ↓
-Execute     load cached result
-  ↓           ↓
-return      return
-Outcome::   Outcome::
-Execute     Replay
+SELECT effect by call_signature
+  ↙              ↓                    ↘
+not found,      not found,            found
+lock held       lock not held           ↓
+  ↓              ↓                    ROLLBACK
+INSERT effect   ROLLBACK, wait,       answer by effect state:
+and undo entry  retry (× 3 →          Replay, EffectInProgress,
+or approval     AdvisoryLockTimeout)  AwaitingApproval, ...
+  ↓
+COMMIT
+  ↓
+Execute or AwaitingApproval
 ```
 
 ## Trade-offs

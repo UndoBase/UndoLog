@@ -245,7 +245,7 @@ Append-only log of every tool call. This is the heart of UndoLog.
 | `org_id` | `uuid` | `NOT NULL` | Tenant organisation. |
 | `session_id` | `uuid` | `NOT NULL` | Session identifier. |
 | `tool_id` | `uuid` |, | Registered tool identifier (NULL if unknown). |
-| `call_signature` | `char(64)` | `NOT NULL` | BLAKE3 deduplication key. UNIQUE across all partitions. |
+| `call_signature` | `char(64)` | `NOT NULL` | BLAKE3 deduplication key. UNIQUE within each monthly partition. |
 | `tool_name` | `text` | `NOT NULL` | Tool name at call time (denormalised). |
 | `tool_version` | `text` | `NOT NULL DEFAULT '1.0.0'` | Tool version at call time. |
 | `tier` | `undolog_tool_tier` | `NOT NULL` | Tool tier at call time. |

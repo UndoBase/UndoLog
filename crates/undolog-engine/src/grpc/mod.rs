@@ -473,7 +473,9 @@ fn approval_record_to_proto(a: ApprovalRequest) -> pb::ApprovalRecord {
 fn intercept_error_to_status(e: &UndoLogError) -> Status {
     let message = format!("intercept failed: {e}");
     match e {
-        UndoLogError::EffectInProgress { .. } => Status::resource_exhausted(message),
+        UndoLogError::EffectInProgress { .. } | UndoLogError::AdvisoryLockTimeout { .. } => {
+            Status::resource_exhausted(message)
+        }
         UndoLogError::EffectNotReplayable { .. } => Status::failed_precondition(message),
         _ => Status::internal(message),
     }
@@ -529,6 +531,10 @@ mod tests {
         let cases = [
             (
                 UndoLogError::EffectInProgress { effect_id: effect_id.clone() },
+                tonic::Code::ResourceExhausted,
+            ),
+            (
+                UndoLogError::AdvisoryLockTimeout { signature: "s1".to_string(), attempts: 3 },
                 tonic::Code::ResourceExhausted,
             ),
             (

@@ -93,7 +93,7 @@ Run every engine test, including the ones that need PostgreSQL:
 make test-rust-db
 ```
 
-CI runs the same target against a PostgreSQL service container whenever the Rust code or the migrations change. The target skips two chaos tests that cover concurrent duplicates: they fail until the engine holds its advisory lock across the lookup and the insert.
+CI runs the same target against a PostgreSQL service container whenever the Rust code or the migrations change.
 
 ### Engine test tiers
 
@@ -164,13 +164,14 @@ cargo build -p undolog-engine --features pg
 
 ### Chaos engineering scenarios
 
-The chaos test suite (`crates/undolog-engine/tests/chaos.rs`) simulates five specific operational failure modes:
+The chaos test suite (`crates/undolog-engine/tests/chaos.rs`) simulates six specific operational failure modes:
 
 1. **Crash during compensation:** Aborts an active tokio task mid-intercept to simulate an unexpected process crash. Asserts that the session record remains in a valid state (`active`, `compensating`, `compensated`, `failed`, `halted`) with zero database corruption.
-2. **Concurrent same-signature serialization:** Dispatches two concurrent intercepts with identical parameters for the same session and step. Asserts that PostgreSQL advisory locks serialize execution so exactly one returns `Execute` and the other returns `Replay`.
+2. **Concurrent same-signature serialization:** Dispatches two concurrent intercepts with identical parameters for the same session and step. Asserts that PostgreSQL advisory locks serialize execution so exactly one returns `Execute` and the other returns `EffectInProgress`.
 3. **Database connection failure:** Configures an unreachable database endpoint. Asserts that the engine cleanly propagates connection errors without panicking.
 4. **Pre-existing session recovery:** Creates session rows directly in the database, then starts a fresh engine instance with empty in-memory caches. Asserts that the engine processes intercepts correctly against existing state.
-5. **Rapid repeated intercepts:** Fires a burst of 10 concurrent requests with identical signatures. Asserts that exactly one `Execute` and nine `Replay` outcomes are produced, verifying idempotency under high contention.
+5. **Rapid repeated intercepts:** Fires a burst of 10 concurrent requests with identical signatures. Asserts that exactly one returns `Execute`, the other nine return `EffectInProgress`, and a call after the commit returns `Replay`.
+6. **Held signature lock:** Holds the advisory lock of a call in another transaction. Asserts that the engine refuses the call with `AdvisoryLockTimeout`, records nothing, keeps the circuit breaker closed, and runs the call once the lock is released.
 
 ## Writing tests
 

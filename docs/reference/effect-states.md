@@ -244,7 +244,7 @@ pub fn is_terminal(&self) -> bool {
 
 | Rule | Description |
 |------|-------------|
-| Exactly-once | `call_signature UNIQUE` constraint prevents duplicate effects. ON CONFLICT returns the existing effect. |
+| Exactly-once | One transaction locks the signature, looks it up and inserts the effect, so duplicates find the existing effect. |
 | Immutable history | State transitions are append-only. Previous states are never overwritten. |
 | No skipping | Every transition must go through the defined path (e.g. `Pending → Executing → Committed`). |
 | Compensable only | `Compensating` / `Compensated` / `CompensationFailed` are only reachable for `Compensable` tier effects. |

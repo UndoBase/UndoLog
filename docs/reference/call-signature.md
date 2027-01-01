@@ -121,8 +121,8 @@ Same inputs → same 64-char hex signature, regardless of language or platform.
 |----------|-------|
 | Preimage resistance | 256 bits |
 | Collision resistance | 128 bits (BLAKE3 birthday bound) |
-| Unique constraint | `undolog_effect_log.call_signature` has `UNIQUE` index |
-| Conflict strategy | `INSERT ... ON CONFLICT (call_signature) DO NOTHING` |
+| Unique constraint | Each partition of `undolog_effect_log` has a unique index on `call_signature` |
+| Conflict strategy | Lock, lookup and insert in one transaction |
 | Collision probability | Less than 2^-128 for distinct inputs. Sufficient for the application use case. |
 
 ### Input uniqueness
@@ -162,13 +162,17 @@ FNV-1a 64-bit hash of the 64-char hex signature string
 
 ```
 1. Compute advisory_lock_key(call_signature)  -- Rust engine
-2. SELECT pg_try_advisory_xact_lock(key)
-3. If false: retry up to UNDOLOG_LOCK_MAX_ATTEMPTS with UNDOLOG_LOCK_RETRY_MS backoff
-4. If still false: return AdvisoryLockTimeout error
-5. INSERT INTO undolog_effect_log ... ON CONFLICT (call_signature) DO NOTHING
+2. BEGIN
+3. SELECT pg_try_advisory_xact_lock(key)
+4. SELECT the effect by call_signature
+5. If found: ROLLBACK and answer by the state of the effect
+6. If not found and the lock is not held: ROLLBACK, wait UNDOLOG_LOCK_RETRY_MS,
+   and go to step 2, up to UNDOLOG_LOCK_MAX_ATTEMPTS attempts in total;
+   then return AdvisoryLockTimeout
+7. INSERT the effect with its undo entry or approval request, then COMMIT
 ```
 
-The advisory lock is a performance optimisation (avoids write conflict rollbacks under high concurrency). The `UNIQUE` constraint on `call_signature` is the last-resort safety net.
+The advisory lock makes the lookup and the insert one atomic step, so concurrent duplicates record one effect. The unique index on `call_signature` in each partition is the last-resort safety net.
 
 ---
 
@@ -176,7 +180,7 @@ The advisory lock is a performance optimisation (avoids write conflict rollbacks
 
 | Column | Type | Constraint |
 |--------|------|------------|
-| `call_signature` | `char(64)` | `NOT NULL`, `UNIQUE` across all partitions |
+| `call_signature` | `char(64)` | `NOT NULL`, `UNIQUE` within each monthly partition |
 
 ---
 

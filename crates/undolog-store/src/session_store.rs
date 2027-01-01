@@ -70,6 +70,7 @@ impl SessionStore {
     /// Transition a session to `awaiting_approval`.
     pub async fn set_awaiting_approval(
         &self,
+        conn: &mut PgConnection,
         org_id: &OrgId,
         session_id: &SessionId,
     ) -> UndoLogResult<()> {
@@ -84,7 +85,7 @@ impl SessionStore {
         )
         .bind(*session_id.as_uuid())
         .bind(*org_id.as_uuid())
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(())
     }
